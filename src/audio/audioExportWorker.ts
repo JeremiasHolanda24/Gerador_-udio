@@ -3,6 +3,7 @@
 import { ExportMode } from "../types/solaris";
 import {
   encodePcmToFlacArrayBuffer,
+  encodePcmToMp3ArrayBuffer,
   encodePcmToWavArrayBuffer,
   optimizeRawAudio,
   quantizeFloatToPcm16,
@@ -10,6 +11,7 @@ import {
 
 export type WorkerEncodeTask =
   | "ping"
+  | "mp3"
   | "flac"
   | "wav"
   | "optimize-float"
@@ -113,11 +115,17 @@ ctx.onmessage = (ev: MessageEvent<AudioExportWorkerRequest>) => {
             optimized.rightPcm16,
             optimized.sampleRate
           )
-        : encodePcmToFlacArrayBuffer(
-            optimized.leftPcm16,
-            optimized.rightPcm16,
-            optimized.sampleRate
-          );
+        : task === "mp3"
+          ? encodePcmToMp3ArrayBuffer(
+              optimized.leftPcm16,
+              optimized.rightPcm16,
+              optimized.sampleRate
+            )
+          : encodePcmToFlacArrayBuffer(
+              optimized.leftPcm16,
+              optimized.rightPcm16,
+              optimized.sampleRate
+            );
 
     const response: AudioExportWorkerResponse = {
       id,

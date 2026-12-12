@@ -3,6 +3,7 @@ import { AudioExportFormat, ExportMode } from "../types/solaris";
 import {
   OptimizeAudioOptions,
   encodePcmToFlacArrayBuffer,
+  encodePcmToMp3ArrayBuffer,
   encodePcmToWavArrayBuffer,
   optimizeRawAudio,
   quantizeFloatToPcm16,
@@ -187,7 +188,7 @@ async function runWorkerEncodeTask(
     rightBuffer,
     sampleRate,
     exportMode,
-    3500,
+    5000,
     true
   );
 }
@@ -216,12 +217,21 @@ export function encodePcmToWavBlob(
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+export async function encodePcmToMp3Blob(
+  leftPcm16: Int16Array,
+  rightPcm16: Int16Array,
+  sampleRate: number
+): Promise<Blob> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const buffer = encodePcmToMp3ArrayBuffer(leftPcm16, rightPcm16, sampleRate);
+  return new Blob([buffer], { type: "audio/mpeg" });
+}
+
 export async function encodePcmToFlacBlob(
   leftPcm16: Int16Array,
   rightPcm16: Int16Array,
   sampleRate: number
 ): Promise<Blob> {
-  // Yield once before main-thread fallback encoding so spinner paints smoothly
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const buffer = encodePcmToFlacArrayBuffer(leftPcm16, rightPcm16, sampleRate);
   return new Blob([buffer], { type: "audio/flac" });
@@ -230,6 +240,24 @@ export async function encodePcmToFlacBlob(
 // ============================================================================
 // High-Fidelity WebM/Opus (192 kbps) Encoder via WebCodecs + webm-muxer
 // ============================================================================
+
+function linearResampleChannel(
+  input: Float32Array,
+  targetFrames: number
+): Float32Array {
+  const out = new Float32Array(targetFrames);
+  if (input.length === 0) return out;
+  const ratio = (input.length - 1) / Math.max(1, targetFrames - 1);
+  for (let i = 0; i < targetFrames; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const s0 = input[idx];
+    const s1 = idx + 1 < input.length ? input[idx + 1] : s0;
+    out[i] = s0 + frac * (s1 - s0);
+  }
+  return out;
+}
 
 async function resampleTo48k(
   left: Float32Array,
@@ -240,22 +268,47 @@ async function resampleTo48k(
     return { left, right, frameCount: left.length };
   }
   const targetFrames = Math.ceil((left.length / sourceRate) * 48000);
-  const offline = new OfflineAudioContext(2, targetFrames, 48000);
-  const srcBuffer = offline.createBuffer(2, left.length, sourceRate);
-  srcBuffer.copyToChannel(new Float32Array(left), 0);
-  srcBuffer.copyToChannel(new Float32Array(right), 1);
+  if (typeof OfflineAudioContext === "undefined") {
+    return {
+      left: linearResampleChannel(left, targetFrames),
+      right: linearResampleChannel(right, targetFrames),
+      frameCount: targetFrames,
+    };
+  }
+  try {
+    const offline = new OfflineAudioContext(2, targetFrames, 48000);
+    const srcBuffer = offline.createBuffer(2, left.length, sourceRate);
+    srcBuffer.copyToChannel(new Float32Array(left), 0);
+    srcBuffer.copyToChannel(new Float32Array(right), 1);
 
-  const src = offline.createBufferSource();
-  src.buffer = srcBuffer;
-  src.connect(offline.destination);
-  src.start(0);
+    const src = offline.createBufferSource();
+    src.buffer = srcBuffer;
+    src.connect(offline.destination);
+    src.start(0);
 
-  const rendered = await offline.startRendering();
-  return {
-    left: rendered.getChannelData(0),
-    right: rendered.getChannelData(1),
-    frameCount: rendered.length,
-  };
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const rendered = await Promise.race([
+        offline.startRendering(),
+        new Promise<never>((_, reject) => {
+          timerId = setTimeout(() => reject(new Error("resample timeout")), 1200);
+        }),
+      ]);
+      return {
+        left: rendered.getChannelData(0),
+        right: rendered.getChannelData(1),
+        frameCount: rendered.length,
+      };
+    } finally {
+      if (timerId !== undefined) clearTimeout(timerId);
+    }
+  } catch {
+    return {
+      left: linearResampleChannel(left, targetFrames),
+      right: linearResampleChannel(right, targetFrames),
+      frameCount: targetFrames,
+    };
+  }
 }
 
 export async function encodePcmToOpusWebmBlob(
@@ -278,7 +331,15 @@ export async function encodePcmToOpusWebmBlob(
   };
 
   try {
-    const support = await AudioEncoder.isConfigSupported(config);
+    let supportTimer: ReturnType<typeof setTimeout> | undefined;
+    const support = await Promise.race([
+      AudioEncoder.isConfigSupported(config),
+      new Promise<{ supported: boolean }>((resolve) => {
+        supportTimer = setTimeout(() => resolve({ supported: false }), 1200);
+      }),
+    ]).finally(() => {
+      if (supportTimer !== undefined) clearTimeout(supportTimer);
+    });
     if (!support.supported) {
       return null;
     }
@@ -306,7 +367,7 @@ export async function encodePcmToOpusWebmBlob(
 
     encoder.configure(config);
 
-    const chunkFrames = 9600; // 200ms per AudioData batch
+    const chunkFrames = 9600;
     for (let offset = 0; offset < resampled.frameCount; offset += chunkFrames) {
       if (encodeError) throw encodeError;
       const count = Math.min(chunkFrames, resampled.frameCount - offset);
@@ -327,12 +388,17 @@ export async function encodePcmToOpusWebmBlob(
       audioData.close();
     }
 
-    await Promise.race([
-      encoder.flush(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Opus flush timeout")), 4000)
-      ),
-    ]);
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        encoder.flush(),
+        new Promise<never>((_, reject) => {
+          flushTimer = setTimeout(() => reject(new Error("Opus flush timeout")), 2500);
+        }),
+      ]);
+    } finally {
+      if (flushTimer !== undefined) clearTimeout(flushTimer);
+    }
     encoder.close();
     if (encodeError) throw encodeError;
 
@@ -369,8 +435,12 @@ export async function packageOptimizedAudio(
       ? "Loop Perfeito · FLAC Sem Perdas"
       : "Faixa Completa · FLAC Sem Perdas";
 
-  // Path 1: Worker-accelerated WAV or FLAC (with 600ms ping + messageerror + 3.5s safety fallback)
-  if (requestedFormat === "flac" || requestedFormat === "wav") {
+  // Path 1: Worker-accelerated MP3, FLAC, or WAV
+  if (
+    requestedFormat === "mp3" ||
+    requestedFormat === "flac" ||
+    requestedFormat === "wav"
+  ) {
     const workerRes = await runWorkerEncodeTask(
       requestedFormat,
       cloneChannelArrayBuffer(rawL),
@@ -381,7 +451,15 @@ export async function packageOptimizedAudio(
 
     if (workerRes?.encodedBuffer) {
       frameCount = workerRes.frameCount;
-      if (requestedFormat === "wav") {
+      if (requestedFormat === "mp3") {
+        blob = new Blob([workerRes.encodedBuffer], { type: "audio/mpeg" });
+        fileExtension = "mp3";
+        mimeType = "audio/mpeg";
+        engineLabel =
+          exportMode === "seamless-loop"
+            ? "Loop Perfeito · MP3 192 kbps"
+            : "Faixa Completa · MP3 192 kbps";
+      } else if (requestedFormat === "wav") {
         blob = new Blob([workerRes.encodedBuffer], { type: "audio/wav" });
         fileExtension = "wav";
         mimeType = "audio/wav";
@@ -453,7 +531,7 @@ export async function packageOptimizedAudio(
     }
   }
 
-  // Fallback path if Worker was unavailable, timed out, or failed behind proxy
+  // Fallback path if Worker was unavailable or failed
   if (!blob) {
     const optimized = optimizeAudioBuffer(renderedBuffer, exportMode, {
       needFloat: false,
@@ -461,7 +539,19 @@ export async function packageOptimizedAudio(
     });
     frameCount = optimized.frameCount;
 
-    if (actualFormat === "flac") {
+    if (actualFormat === "mp3") {
+      blob = await encodePcmToMp3Blob(
+        optimized.leftPcm16,
+        optimized.rightPcm16,
+        optimized.sampleRate
+      );
+      fileExtension = "mp3";
+      mimeType = "audio/mpeg";
+      engineLabel =
+        exportMode === "seamless-loop"
+          ? "Loop Perfeito · MP3 192 kbps"
+          : "Faixa Completa · MP3 192 kbps";
+    } else if (actualFormat === "flac") {
       blob = await encodePcmToFlacBlob(
         optimized.leftPcm16,
         optimized.rightPcm16,

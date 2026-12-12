@@ -1,5 +1,6 @@
 import {
   ArrangementStructure,
+  MelodyDensity,
   RhythmStyle,
   StudioFinish,
   SynthParams,
@@ -11,6 +12,71 @@ export interface PromptInterpretation {
   suggestedTitle: string;
   appliedSummary: string[];
   recommendedMode: "seamless-loop" | "cinematic";
+  source: "ai" | "local";
+}
+
+export type AIPromptResponse =
+  | { ok: true; result: PromptInterpretation }
+  | { ok: false; error: string; code?: string };
+
+export async function interpretMusicPromptWithAI(
+  rawPrompt: string,
+  currentSeed: number
+): Promise<AIPromptResponse> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch("/api/interpret-prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: rawPrompt, currentSeed }),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      patch?: Partial<SynthParams>;
+      suggestedTitle?: string;
+      appliedSummary?: string[];
+      recommendedMode?: "seamless-loop" | "cinematic";
+    };
+
+    if (!res.ok || !data.patch) {
+      return {
+        ok: false,
+        error:
+          data.error ||
+          "Não foi possível interpretar sua descrição com a IA agora.",
+        code: data.code,
+      };
+    }
+
+    return {
+      ok: true,
+      result: {
+        patch: data.patch,
+        suggestedTitle: data.suggestedTitle || "Criação Musical com IA",
+        appliedSummary: Array.isArray(data.appliedSummary)
+          ? data.appliedSummary
+          : ["Arranjo personalizado pela IA"],
+        recommendedMode:
+          data.recommendedMode === "cinematic" ? "cinematic" : "seamless-loop",
+        source: "ai",
+      },
+    };
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === "AbortError";
+    return {
+      ok: false,
+      error: isTimeout
+        ? "A IA demorou demais para responder. Você pode criar sua música agora clicando em \"Criar Música Agora (Sem Limite)\"."
+        : "Sem conexão com o servidor de IA. Você pode usar o Motor Local Gratuito.",
+      code: isTimeout ? "AI_TIMEOUT" : "NETWORK_ERROR",
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 function normalizeText(input: string): string {
@@ -64,6 +130,8 @@ export function interpretMusicPrompt(
     "epica",
     "epico",
     "grandios",
+    "luminos",
+    "positiv",
   ]);
   const isCalm = hasAny(text, [
     "calm",
@@ -80,6 +148,7 @@ export function interpretMusicPrompt(
     "flutuant",
     "leve",
     "chill",
+    "minimal",
   ]);
   const isSadOrDark = hasAny(text, [
     "triste",
@@ -191,20 +260,20 @@ export function interpretMusicPrompt(
     "gradual",
   ]);
 
-  // Base defaults tailored to prompt direction
   let tempoBpm = 76;
-  let progressionIndex = 0; // Am9 contemplative
+  let progressionIndex = 0; // 0: Am9 contemplative
   let synthTimbre: SynthTimbreId = "analog-strings";
   let arpPatternMode: SynthParams["arpPatternMode"] = "pendulum";
   let rhythmStyle: RhythmStyle = "rock";
   let studioFinish: StudioFinish = "clean-studio";
   let arrangementStructure: ArrangementStructure = "crescendo";
+  let melodyDensity: MelodyDensity = "balanced";
   let filterCutoff = 1400;
   let reverbMix = 0.58;
   let synthPadMix = 0.65;
   let subDroneGain = 0.5;
-  let cosmicWindGain = 0.4;
-  let sonarPulseGain = 0.38;
+  let cosmicWindGain = 0.36;
+  let sonarPulseGain = 0.34;
   let arpeggioGain = 0.48;
   let guitarGain = 0.48;
   let acousticGuitarGain = 0.35;
@@ -218,7 +287,7 @@ export function interpretMusicPrompt(
   const summary: string[] = [];
 
   if (isSadOrDark) {
-    progressionIndex = 3; // Dm9 Dorian moody
+    progressionIndex = isFrenetic ? 6 : 3; // 6: Bm7 tense/action, 3: Dm9 dorian
     tempoBpm = 64;
     filterCutoff = 920;
     reverbMix = 0.76;
@@ -233,10 +302,10 @@ export function interpretMusicPrompt(
   }
 
   if (isCalm && !isFrenetic) {
-    progressionIndex = isSadOrDark ? 3 : 1; // Fmaj9 warm/suspended
+    progressionIndex = isLofi ? 7 : isSadOrDark ? 3 : 1; // 7: Cm9 lofi, 1: Fmaj9 warm
     tempoBpm = 58;
     filterCutoff = 880;
-    reverbMix = 0.8;
+    reverbMix = 0.78;
     drumsGain = 0.14;
     guitarGain = 0.14;
     acousticGuitarGain = 0.68;
@@ -244,15 +313,16 @@ export function interpretMusicPrompt(
     violinGain = 0.56;
     fluteGain = 0.62;
     bassGain = 0.38;
-    cosmicWindGain = 0.58;
+    cosmicWindGain = 0.52;
     rhythmStyle = isLofi ? "lofi" : "orchestral";
     studioFinish = isLofi ? "retro-lofi" : "deep-space";
+    melodyDensity = "minimal";
     arpPatternMode = "cosmic-scatter";
-    summary.push("Andamento bem calmo e suave");
+    summary.push("Andamento calmo com densidade minimalista");
   }
 
   if (isUpbeat) {
-    progressionIndex = 2; // C Lydian bright & heroic
+    progressionIndex = isHeavyRock || isElectronic ? 5 : 2; // 5: G major bright, 2: C Lydian
     tempoBpm = Math.max(tempoBpm, 96);
     filterCutoff = Math.max(filterCutoff, 2450);
     reverbMix = 0.5;
@@ -273,11 +343,12 @@ export function interpretMusicPrompt(
     arpeggioGain = Math.max(arpeggioGain, 0.74);
     reverbMix = isFrenetic ? 0.46 : 0.66;
     rhythmStyle = isHeavyRock ? "rock" : "electronic";
-    summary.push("Timbre metálico cristalino (Sinos FM + Sonar)");
+    summary.push("Timbre metálico cristalino (Sinos FM)");
   }
 
   if (isElectronic) {
     rhythmStyle = "electronic";
+    progressionIndex = isSadOrDark ? 6 : 4; // 4: Em9 Rock/Synth
     bassGain = Math.max(bassGain, 0.74);
     arpeggioGain = Math.max(arpeggioGain, 0.72);
     drumsGain = Math.max(drumsGain, 0.74);
@@ -289,16 +360,19 @@ export function interpretMusicPrompt(
   if (isLofi) {
     rhythmStyle = "lofi";
     studioFinish = "retro-lofi";
+    progressionIndex = 7; // Cm9 Lo-Fi
     tempoBpm = Math.min(tempoBpm, 74);
     pianoGain = Math.max(pianoGain, 0.68);
     acousticGuitarGain = Math.max(acousticGuitarGain, 0.54);
     bassGain = Math.max(bassGain, 0.56);
     guitarGain = Math.min(guitarGain, 0.25);
-    summary.push("Ritmo Lo-Fi com textura retrô de fita");
+    melodyDensity = "minimal";
+    summary.push("Ritmo Lo-Fi em Dó Menor com textura retrô");
   }
 
   if (isOrchestral && !isHeavyRock && !isElectronic) {
     rhythmStyle = "orchestral";
+    progressionIndex = isSadOrDark ? 3 : 2;
     violinGain = Math.max(violinGain, 0.78);
     fluteGain = Math.max(fluteGain, 0.62);
     pianoGain = Math.max(pianoGain, 0.68);
@@ -309,22 +383,24 @@ export function interpretMusicPrompt(
 
   if (isFrenetic) {
     tempoBpm = isUpbeat ? 128 : 122;
-    progressionIndex = isSadOrDark ? 0 : 2;
+    progressionIndex = isSadOrDark ? 6 : 4;
     filterCutoff = Math.max(filterCutoff, 3200);
     reverbMix = 0.36;
     arpeggioGain = 0.86;
     arpPatternMode = "cosmic-scatter";
+    melodyDensity = "rich";
     drumsGain = 0.88;
     bassGain = Math.max(bassGain, 0.76);
     guitarGain = Math.max(guitarGain, 0.78);
     acousticGuitarGain = 0.1;
     violinGain = isMetallic ? 0.28 : 0.48;
     recommendedMode = "cinematic";
-    summary.push(`Ritmo frenético (${tempoBpm} BPM) com arpejos intensos`);
+    summary.push(`Ritmo intenso (${tempoBpm} BPM) com densidade rica`);
   }
 
   if (isHeavyRock) {
     rhythmStyle = "rock";
+    progressionIndex = 4; // Em9 Rock
     guitarGain = 0.84;
     bassGain = Math.max(bassGain, 0.76);
     drumsGain = Math.max(drumsGain, 0.84);
@@ -337,13 +413,13 @@ export function interpretMusicPrompt(
   }
 
   if (isSpacey) {
-    cosmicWindGain = Math.max(cosmicWindGain, 0.74);
-    sonarPulseGain = Math.max(sonarPulseGain, 0.68);
+    cosmicWindGain = Math.max(cosmicWindGain, 0.7);
+    sonarPulseGain = Math.max(sonarPulseGain, 0.65);
     reverbMix = Math.max(reverbMix, 0.74);
     synthPadMix = Math.max(synthPadMix, 0.78);
     fluteGain = Math.max(fluteGain, 0.48);
     if (!isLofi) studioFinish = "deep-space";
-    summary.push("Ambiência espacial profunda com vento solar");
+    summary.push("Ambiência ampla com textura atmosférica");
   }
 
   if (wantsCleanStudio) {
@@ -351,7 +427,6 @@ export function interpretMusicPrompt(
     summary.push("Acabamento Estúdio Limpo");
   }
 
-  // Handle explicit instrument inclusions / exclusions ("sem bateria", "sem baixo", "só piano", etc.)
   const noDrums = hasAny(text, ["sem bateria", "sem batida", "sem percuss"]);
   const noGuitar = hasAny(text, ["sem guitarra", "sem rock"]);
   const noViolin = hasAny(text, ["sem violino"]);
@@ -374,7 +449,7 @@ export function interpretMusicPrompt(
   }
   if (hasAny(text, ["flauta", "sopro"]) && !noFlute) {
     fluteGain = Math.max(fluteGain, 0.76);
-    summary.push("Flauta etérea em destaque");
+    summary.push("Flauta em destaque");
   }
   if (hasAny(text, ["piano", "teclado"]) && !noPiano) {
     pianoGain = Math.max(pianoGain, 0.78);
@@ -418,7 +493,6 @@ export function interpretMusicPrompt(
     summary.push("Sem violão");
   }
 
-  // Support "só piano e violino" / "apenas violão" / "só flauta"
   if (hasAny(text, ["so piano", "apenas piano"])) {
     drumsGain = 0;
     guitarGain = 0;
@@ -455,21 +529,20 @@ export function interpretMusicPrompt(
   }
 
   if (summary.length === 0) {
-    summary.push("Arranjo espacial equilibrado com banda completa");
+    summary.push("Arranjo equilibrado com banda completa");
   }
 
-  // Generate clean readable track title from prompt
   const cleanedWords = rawPrompt
     .trim()
     .replace(
       /^(quero|crie|faca|faça|gere|uma|um|musica|música|som|tema|com|de|para)\s+/gi,
       ""
     )
-    .slice(0, 38)
+    .slice(0, 42)
     .trim();
   const suggestedTitle = cleanedWords
-    ? `Solaris — ${cleanedWords.charAt(0).toUpperCase()}${cleanedWords.slice(1)}`
-    : "Solaris — Criação Personalizada";
+    ? `${cleanedWords.charAt(0).toUpperCase()}${cleanedWords.slice(1)}`
+    : "Criação Musical Personalizada";
 
   return {
     patch: {
@@ -480,6 +553,7 @@ export function interpretMusicPrompt(
       rhythmStyle,
       studioFinish,
       arrangementStructure,
+      melodyDensity,
       filterCutoff,
       reverbMix,
       synthPadMix,
@@ -501,6 +575,6 @@ export function interpretMusicPrompt(
     suggestedTitle,
     appliedSummary: Array.from(new Set(summary)),
     recommendedMode,
+    source: "local",
   };
 }
-

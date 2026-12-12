@@ -6,9 +6,14 @@ import {
   Pause,
   Play,
   SlidersHorizontal,
+  Sparkles,
   Wand2,
 } from "lucide-react";
-import { interpretMusicPrompt } from "../audio/promptToMusic";
+import {
+  interpretMusicPrompt,
+  interpretMusicPromptWithAI,
+  PromptInterpretation,
+} from "../audio/promptToMusic";
 import {
   isInstrumentAudible,
   renderSynthTrackWav,
@@ -16,8 +21,7 @@ import {
 import {
   ARRANGEMENT_STRUCTURES,
   RHYTHM_STYLES,
-  SOLARIS_ALBUM_COVER,
-  STUDIO_FINISHES,
+  STUDIO_ALBUM_COVER,
   THEME_PRESETS,
 } from "../data/presets";
 import {
@@ -37,10 +41,10 @@ export interface RemixDraftSeed {
 }
 
 const PRESET_MOOD_HINTS: Record<string, string> = {
-  "aurora-solar": "Clima equilibrado e envolvente · Bom para começar",
-  "deriva-nebular": "Clima sonhador e profundo · Violino em destaque",
-  "ignicao-orbital": "Clima épico e emocionante · Bateria e piano fortes",
-  "silencio-de-eter": "Clima calmo e relaxante · Piano e violão suaves",
+  "aurora-contemplativa": "Clima equilibrado e envolvente · Bom para começar",
+  "horizonte-sonhador": "Clima sonhador e profundo · Violino e flauta",
+  "energia-cinematica": "Clima épico e vibrante · Guitarra, baixo e bateria",
+  "acustico-relaxante": "Clima calmo e relaxante · Piano, violão e Lo-Fi",
 };
 
 const QUICK_PROMPT_EXAMPLES = [
@@ -59,7 +63,11 @@ interface FreeThemeGeneratorProps {
   onApplyPresetToSynth: (next: Partial<SynthParams>) => void;
   onApplyPromptAndPlay: (next: Partial<SynthParams>) => void;
   onBeforeGenerate?: () => void;
-  onTrackGenerated: (track: GeneratedTrack, audioBuffer?: AudioBuffer) => void;
+  onTrackGenerated: (
+    track: GeneratedTrack,
+    audioBuffer?: AudioBuffer,
+    audioBlob?: Blob
+  ) => void;
 }
 
 export const FreeThemeGenerator = memo(function FreeThemeGenerator({
@@ -79,17 +87,21 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
   const [creativePrompt, setCreativePrompt] = useState<string>("");
   const [lastAppliedPrompt, setLastAppliedPrompt] = useState<string>("");
   const [promptFeedback, setPromptFeedback] = useState<string[] | null>(null);
+  const [promptSource, setPromptSource] = useState<"ai" | "local" | null>(null);
+  const [isInterpretingAI, setIsInterpretingAI] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const [trackTitle, setTrackTitle] = useState<string>(
-    "Solaris — Aurora Solar"
+    THEME_PRESETS[0].name
   );
   const [description, setDescription] = useState<string>(
     THEME_PRESETS[0].description
   );
   const [durationSeconds, setDurationSeconds] = useState<15 | 30 | 60>(30);
   const [exportMode, setExportMode] = useState<ExportMode>("seamless-loop");
-  const [exportFormat, setExportFormat] = useState<AudioExportFormat>("flac");
+  const [exportFormat, setExportFormat] = useState<AudioExportFormat>("mp3");
   const [isRendering, setIsRendering] = useState<boolean>(false);
+  const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [coverImgFailed, setCoverImgFailed] = useState<boolean>(false);
 
@@ -103,6 +115,8 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
     setCreativePrompt("");
     setLastAppliedPrompt("");
     setPromptFeedback(null);
+    setPromptSource(null);
+    setAiError(null);
     setErrorMessage(null);
     setCreatedNotice(
       `Faixa "${remixDraft.sourceTitle}" carregada no sintetizador para edição e remixagem.`
@@ -138,24 +152,63 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
       (s) => s.id === (synthParams.arrangementStructure ?? "crescendo")
     )?.name ?? "Crescente";
 
-  const applyPromptSettings = (promptText: string) => {
-    const result = interpretMusicPrompt(promptText, synthParams.melodySeed);
+  const commitInterpretation = (
+    result: PromptInterpretation,
+    promptText: string
+  ) => {
     setSelectedPresetId("");
     setLastAppliedPrompt(promptText);
     setTrackTitle(result.suggestedTitle);
     setDescription(promptText);
     setExportMode(result.recommendedMode);
     setPromptFeedback(result.appliedSummary);
+    setPromptSource(result.source);
+    setAiError(null);
     setErrorMessage(null);
+  };
+
+  const applyPromptSettingsLocal = (promptText: string) => {
+    const result = interpretMusicPrompt(promptText, synthParams.melodySeed);
+    commitInterpretation(result, promptText);
     return result;
   };
 
-  const handleApplyCreativePrompt = (promptOverride?: string) => {
+  const handleApplyCreativePromptLocal = (promptOverride?: string) => {
     const sourceText = (promptOverride ?? creativePrompt).trim();
     if (!sourceText) return;
-    const result = applyPromptSettings(sourceText);
+    const result = applyPromptSettingsLocal(sourceText);
     setCreatedNotice(null);
     onApplyPromptAndPlay(result.patch);
+  };
+
+  const handleInterpretWithAI = async () => {
+    const sourceText = creativePrompt.trim();
+    if (!sourceText || isInterpretingAI) return;
+    onBeforeGenerate?.();
+    setIsInterpretingAI(true);
+    setAiError(null);
+
+    try {
+      const response = await interpretMusicPromptWithAI(
+        sourceText,
+        synthParams.melodySeed
+      );
+
+      if (!response.ok) {
+        setAiError(response.error);
+        return;
+      }
+
+      commitInterpretation(response.result, sourceText);
+      setCreatedNotice(null);
+      onApplyPromptAndPlay(response.result.patch);
+    } catch {
+      setAiError(
+        "Erro inesperado ao interpretar com a IA. Você pode criar sua música agora clicando em \"Criar Música Agora\"."
+      );
+    } finally {
+      setIsInterpretingAI(false);
+    }
   };
 
   const renderAndCreateTrack = async (
@@ -167,26 +220,41 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
     if (isRendering) return;
     onBeforeGenerate?.();
     setIsRendering(true);
+    setRenderStatus("Preparando áudio...");
     setErrorMessage(null);
 
-    // Yield a frame so the loading state paints instantaneously on click
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
+    let hardTimeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      const rendered = await renderSynthTrackWav(
-        paramsToRender,
-        durationSeconds,
-        modeToUse,
-        exportFormat
-      );
+      const rendered = await Promise.race([
+        renderSynthTrackWav(
+          paramsToRender,
+          durationSeconds,
+          modeToUse,
+          exportFormat,
+          (phase) => setRenderStatus(phase)
+        ),
+        new Promise<never>((_, reject) => {
+          hardTimeoutId = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  "A renderização demorou além do esperado neste navegador. Tente duração de ~15s ou ~30s ou formato WAV."
+                )
+              ),
+            20000
+          );
+        }),
+      ]);
 
-      const finalTitle = titleToUse.trim() || "Tema Solaris";
+      const finalTitle = titleToUse.trim() || "Minha Música";
       const newTrack: GeneratedTrack = {
-        id: `solaris-track-${Date.now()}`,
+        id: `track-${Date.now()}`,
         title: finalTitle,
         engineLabel: rendered.engineLabel,
         description:
-          descriptionToUse.trim() || "Tema espacial gerado localmente.",
+          descriptionToUse.trim() || "Música criada no estúdio.",
         audioUrl: rendered.audioUrl,
         mimeType: rendered.mimeType,
         durationSeconds: rendered.actualDurationSeconds,
@@ -198,13 +266,14 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
         fileExtension: rendered.fileExtension,
         savingsPercent: rendered.savingsPercent,
         synthParams: { ...paramsToRender },
+        cachedInDb: true,
         createdAt: new Date().toLocaleTimeString("pt-BR", {
           hour: "2-digit",
           minute: "2-digit",
         }),
       };
 
-      onTrackGenerated(newTrack, rendered.audioBuffer);
+      onTrackGenerated(newTrack, rendered.audioBuffer, rendered.blob);
       setCreatedNotice(
         `Música "${finalTitle}" criada e tocando (${rendered.fileExtension.toUpperCase()}${rendered.savingsPercent > 0 ? `, -${rendered.savingsPercent}% peso` : ""}).`
       );
@@ -212,10 +281,12 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Não foi possível otimizar e renderizar o áudio neste navegador."
+          : "Não foi possível renderizar e exportar o áudio neste navegador."
       );
     } finally {
+      if (hardTimeoutId !== undefined) clearTimeout(hardTimeoutId);
       setIsRendering(false);
+      setRenderStatus(null);
     }
   };
 
@@ -223,7 +294,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
     const sourceText = (promptOverride ?? creativePrompt).trim();
     if (!sourceText || isRendering) return;
 
-    const result = applyPromptSettings(sourceText);
+    const result = applyPromptSettingsLocal(sourceText);
     const nextParams: SynthParams = {
       ...synthParams,
       ...result.patch,
@@ -242,9 +313,11 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
     if (!found) return;
     setSelectedPresetId(found.id);
     setPromptFeedback(null);
+    setPromptSource(null);
+    setAiError(null);
     setCreatedNotice(null);
     setLastAppliedPrompt("");
-    setTrackTitle(`Solaris — ${found.name}`);
+    setTrackTitle(found.name);
     setDescription(found.description);
     onApplyPresetToSynth({
       ...found.synthConfig,
@@ -254,13 +327,13 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
     setErrorMessage(null);
   };
 
-  const handleGenerateWav = async (e: React.FormEvent) => {
+  const handleGenerateTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isRendering) return;
 
     const trimmedPrompt = creativePrompt.trim();
     if (trimmedPrompt && trimmedPrompt !== lastAppliedPrompt) {
-      const result = applyPromptSettings(trimmedPrompt);
+      const result = applyPromptSettingsLocal(trimmedPrompt);
       const nextParams: SynthParams = {
         ...synthParams,
         ...result.patch,
@@ -278,6 +351,15 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
     await renderAndCreateTrack(synthParams, trackTitle, description, exportMode);
   };
 
+  const formatLabelUpper =
+    exportFormat === "mp3"
+      ? "MP3"
+      : exportFormat === "flac"
+        ? "FLAC"
+        : exportFormat === "opus-webm"
+          ? "Opus"
+          : "WAV";
+
   return (
     <section
       id="gerador-tema"
@@ -286,20 +368,20 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-white/10 pb-6">
         <div className="space-y-2 max-w-2xl">
           <p className="text-xs font-mono uppercase tracking-wider text-amber-400">
-            Criador Guiado de Trilha Sonora (Gratuito)
+            Estúdio de Criação Musical
           </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-slate-50 text-balance">
-            Como Criar Sua Música em 3 Passos Simples
-          </h2>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-50 text-balance">
+            Crie Sua Música em 3 Passos Simples
+          </h1>
           <p className="text-sm text-slate-300 leading-relaxed">
-            Você não precisa saber teoria musical. Escolha um clima abaixo, ligue
-            ou desligue instrumentos como piano, violino, violão, guitarra e
-            bateria, e gere sua música pronta para baixar.
+            Descreva o som que você imagina ou escolha um estilo pronto, ajuste
+            instrumentos reais (piano, violino, violão, guitarra, flauta e
+            bateria) e exporte em MP3, FLAC, Opus ou WAV — com faixas separadas
+            em ZIP.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {/* Export Mode segmented selector */}
           <div
             role="group"
             aria-label="Formato da música"
@@ -314,7 +396,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                   : "text-slate-300 hover:text-white"
               }`}
             >
-              Loop Sem Fim (Menu)
+              Loop Contínuo
             </button>
             <button
               type="button"
@@ -329,71 +411,51 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
             </button>
           </div>
 
-          {/* Duration segmented selector */}
           <div
             role="group"
             aria-label="Selecionar duração aproximada"
             className="inline-flex items-center p-1 rounded-lg bg-[#07090E] border border-white/10"
           >
-            <button
-              type="button"
-              onClick={() => setDurationSeconds(15)}
-              className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                durationSeconds === 15
-                  ? "bg-white/15 text-slate-50 font-semibold"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              ~15s
-            </button>
-            <button
-              type="button"
-              onClick={() => setDurationSeconds(30)}
-              className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                durationSeconds === 30
-                  ? "bg-white/15 text-slate-50 font-semibold"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              ~30s
-            </button>
-            <button
-              type="button"
-              onClick={() => setDurationSeconds(60)}
-              className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                durationSeconds === 60
-                  ? "bg-white/15 text-slate-50 font-semibold"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              ~60s
-            </button>
+            {([15, 30, 60] as const).map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setDurationSeconds(sec)}
+                className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  durationSeconds === sec
+                    ? "bg-white/15 text-slate-50 font-semibold"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                ~{sec}s
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Natural-Language Music Prompt Box (100% Free Client-Side) */}
+      {/* Prompt Input with AI + Local Engine */}
       <div className="rounded-xl border border-amber-500/35 bg-[#07090E]/90 p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <label
-              htmlFor="solaris-creative-prompt"
-              className="flex items-center gap-2 text-sm font-semibold text-slate-100"
-            >
-              <Wand2 className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Descreva Como Você Quer que a Música Seja Criada</span>
-            </label>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Escreva com suas palavras o estilo, sensação, velocidade ou
-              instrumentos que imagina. O sintetizador monta tudo na hora para
-              você ouvir grátis.
-            </p>
-          </div>
+        <div className="space-y-1">
+          <label
+            htmlFor="creative-music-prompt"
+            className="flex items-center gap-2 text-sm font-semibold text-slate-100"
+          >
+            <Wand2 className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Descreva Como Você Quer Sua Música</span>
+          </label>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Escreva qualquer gênero, emoção ou instrumento.{" "}
+            <span className="text-amber-300 font-medium">Criar Música Agora</span>{" "}
+            gera e salva sua faixa localmente sem limites de acesso; use{" "}
+            <span className="text-sky-300 font-medium">Interpretar com IA</span>{" "}
+            se quiser sugestões automáticas de arranjo antes de gerar.
+          </p>
         </div>
 
         <div className="flex flex-col lg:flex-row gap-3 items-stretch">
           <textarea
-            id="solaris-creative-prompt"
+            id="creative-music-prompt"
             rows={2}
             value={creativePrompt}
             onChange={(e) => setCreativePrompt(e.target.value)}
@@ -410,12 +472,31 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
           <div className="flex flex-col sm:flex-row gap-2 shrink-0">
             <button
               type="button"
-              disabled={!creativePrompt.trim()}
-              onClick={() => handleApplyCreativePrompt()}
+              disabled={!creativePrompt.trim() || isInterpretingAI || isRendering}
+              onClick={() => void handleInterpretWithAI()}
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-sky-400/45 bg-sky-500/15 text-sky-200 text-xs sm:text-sm font-medium hover:bg-sky-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+            >
+              {isInterpretingAI ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Interpretando...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-sky-300" />
+                  <span>Interpretar com IA</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={!creativePrompt.trim() || isRendering}
+              onClick={() => handleApplyCreativePromptLocal()}
               className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-white/15 bg-[#0E131E] text-slate-100 text-xs sm:text-sm font-medium hover:border-amber-400/60 hover:text-amber-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
             >
               <Play className="w-4 h-4 fill-current text-amber-400" />
-              <span>Aplicar e Ouvir</span>
+              <span>Aplicar (Local)</span>
             </button>
 
             <button
@@ -427,7 +508,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
               {isRendering ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Criando...</span>
+                  <span>{renderStatus || "Criando..."}</span>
                 </>
               ) : (
                 <>
@@ -450,7 +531,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                 type="button"
                 onClick={() => {
                   setCreativePrompt(example);
-                  handleApplyCreativePrompt(example);
+                  handleApplyCreativePromptLocal(example);
                 }}
                 className="text-left px-3 py-2 rounded-lg border border-white/10 bg-[#0E131E]/80 hover:border-amber-400/50 hover:text-amber-200 text-xs text-slate-300 transition-colors leading-snug"
               >
@@ -460,11 +541,40 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
           </div>
         </div>
 
+        {aiError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-400/45 bg-amber-950/30 px-4 py-3 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <span className="leading-relaxed">{aiError}</span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isRendering || !creativePrompt.trim()}
+                onClick={() => void handleCreateFromPrompt()}
+                className="px-3 py-1.5 rounded-md bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                Criar Música Agora (Sem Limite)
+              </button>
+              <button
+                type="button"
+                disabled={isInterpretingAI || isRendering || !creativePrompt.trim()}
+                onClick={() => void handleInterpretWithAI()}
+                className="px-3 py-1.5 rounded-md border border-sky-400/40 bg-sky-500/15 text-sky-200 font-medium hover:bg-sky-500/25 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                {isInterpretingAI ? "Tentando..." : "Tentar IA Novamente"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {promptFeedback && (
           <div className="rounded-lg border border-sky-400/30 bg-sky-950/25 px-3.5 py-2.5 text-xs text-sky-200 leading-relaxed space-y-1">
             <div>
               <span className="font-semibold text-sky-300">
-                Ajustado para sua ideia:{" "}
+                {promptSource === "ai"
+                  ? "Arranjo gerado pela IA: "
+                  : "Ajustado no motor local: "}
               </span>
               <span>{promptFeedback.join(" · ")}</span>
             </div>
@@ -475,7 +585,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                   href="#galeria-sonora"
                   className="underline underline-offset-2 text-emerald-200 hover:text-white ml-1"
                 >
-                  Ver na Galeria Sonora
+                  Ver na Galeria
                 </a>
               </div>
             )}
@@ -483,7 +593,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
         )}
       </div>
 
-      {/* 3-Step Visual Roadmap for Beginners */}
+      {/* 3-Step Overview */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="rounded-lg border border-amber-500/30 bg-[#07090E]/80 p-4 space-y-1">
           <div className="text-xs font-mono text-amber-400">PASSO 1</div>
@@ -503,33 +613,32 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
         >
           <div className="text-xs font-mono text-sky-400">PASSO 2</div>
           <div className="text-sm font-semibold text-slate-100 flex items-center justify-between gap-2">
-            <span>Escolha os instrumentos</span>
+            <span>Ajuste instrumentos e escalas</span>
             <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Ligue ou desligue piano, violino, violão, guitarra e bateria logo
-            abaixo.
+            Ligue instrumentos, escolha entre 8 escalas harmônicas e controle a
+            densidade das notas.
           </p>
         </button>
 
         <div className="rounded-lg border border-white/10 bg-[#07090E]/80 p-4 space-y-1">
           <div className="text-xs font-mono text-slate-300">PASSO 3</div>
           <div className="text-sm font-semibold text-slate-100">
-            Crie e baixe sua música
+            Exporte e baixe em MP3 ou Stems
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Dê um nome e clique em Criar Música Otimizada para ouvir e baixar em
-            FLAC, Opus ou WAV.
+            Salve sua música completa em MP3, FLAC, Opus ou WAV e baixe os
+            instrumentos separados em ZIP.
           </p>
         </div>
       </div>
 
-      {/* Step 1: Presets grid */}
+      {/* Presets Grid */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs font-medium text-slate-300">
-            Passo 1 · Escolha o clima inicial da música (depois você pode mudar
-            os instrumentos)
+            Passo 1 · Escolha o estilo inicial da música
           </div>
           <button
             type="button"
@@ -579,44 +688,46 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
         </div>
       </div>
 
-      {/* Step 3: Generation form */}
+      {/* Step 3: Export Form */}
       <form
-        onSubmit={handleGenerateWav}
+        onSubmit={handleGenerateTrack}
         className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
       >
         <div className="lg:col-span-8 space-y-4">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="solaris-track-title"
-              className="block text-xs font-medium text-slate-300"
-            >
-              Nome da Sua Música
-            </label>
-            <input
-              id="solaris-track-title"
-              type="text"
-              value={trackTitle}
-              onChange={(e) => setTrackTitle(e.target.value)}
-              placeholder="Ex.: Minha Música Espacial"
-              className="w-full rounded-lg bg-[#07090E] border border-white/15 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-            />
-          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="studio-track-title"
+                className="block text-xs font-medium text-slate-300"
+              >
+                Nome da Sua Música
+              </label>
+              <input
+                id="studio-track-title"
+                type="text"
+                value={trackTitle}
+                onChange={(e) => setTrackTitle(e.target.value)}
+                placeholder="Ex.: Minha Música Original"
+                className="w-full rounded-lg bg-[#07090E] border border-white/15 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="solaris-track-notes"
-              className="block text-xs font-medium text-slate-300"
-            >
-              Anotações da Faixa (opcional)
-            </label>
-            <textarea
-              id="solaris-track-notes"
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Observações salvas com a faixa na Galeria Sonora..."
-              className="w-full rounded-lg bg-[#07090E] border border-white/15 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 leading-relaxed"
-            />
+            <div className="space-y-1.5">
+              <label
+                htmlFor="studio-track-notes"
+                className="block text-xs font-medium text-slate-300"
+              >
+                Anotações da Faixa (opcional)
+              </label>
+              <input
+                id="studio-track-notes"
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Observações salvas com a faixa..."
+                className="w-full rounded-lg bg-[#07090E] border border-white/15 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </div>
           </div>
 
           <div className="rounded-lg border border-white/10 bg-[#07090E]/70 px-4 py-3.5 text-xs text-slate-300 space-y-3">
@@ -628,7 +739,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                 <span className="text-amber-300 font-medium">
                   {activeInstruments.length > 0
                     ? activeInstruments.join(" · ")
-                    : "Apenas ambiência espacial"}
+                    : "Apenas base atmosférica"}
                 </span>
               </div>
               <div className="text-slate-400">
@@ -642,8 +753,8 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                 </span>{" "}
                 · Formato:{" "}
                 {exportMode === "seamless-loop"
-                  ? "Repete sem cortes quando acabar (ideal para tela inicial)"
-                  : "Começa suave, cresce no meio e termina devagar"}
+                  ? "Loop contínuo sem cortes"
+                  : "Faixa com introdução, desenvolvimento e final"}
               </div>
             </div>
 
@@ -688,57 +799,39 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
             </div>
 
             <div className="pt-2 border-t border-white/10 space-y-2">
-              <div className="text-slate-300 font-medium">
-                Acabamento Sonoro (Estúdio em 1 Clique)
-              </div>
-              <div
-                role="group"
-                aria-label="Acabamento sonoro da masterização"
-                className="grid grid-cols-1 sm:grid-cols-3 gap-2"
-              >
-                {STUDIO_FINISHES.map((finish) => {
-                  const active = synthParams.studioFinish === finish.id;
-                  return (
-                    <button
-                      key={finish.id}
-                      type="button"
-                      onClick={() =>
-                        onApplyPresetToSynth({ studioFinish: finish.id })
-                      }
-                      className={`text-left px-3 py-2 rounded-lg border transition-colors ${
-                        active
-                          ? "bg-[#131A29] border-amber-400/75 text-slate-100"
-                          : "bg-[#0E131E]/70 border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200"
-                      }`}
-                    >
-                      <div className="font-semibold text-xs">{finish.name}</div>
-                      <div className="text-[11px] opacity-85">
-                        {finish.detail}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-white/10 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-300 font-medium">
-                  Otimização de Tamanho do Arquivo
+                  Formato do Arquivo de Áudio
                 </span>
                 <span className="text-[11px] text-emerald-300 font-mono">
-                  {exportFormat === "flac"
-                    ? "0% perda de qualidade · ~50–75% mais leve"
-                    : exportFormat === "opus-webm"
-                      ? "Qualidade estúdio 192 kbps · ~86% mais leve"
-                      : "PCM 16-bit normalizado (-0.5 dBFS) + dither"}
+                  {exportFormat === "mp3"
+                    ? "Universal (MP3 192 kbps) · Funciona em qualquer aparelho"
+                    : exportFormat === "flac"
+                      ? "0% perda de qualidade · ~50–75% mais leve"
+                      : exportFormat === "opus-webm"
+                        ? "Qualidade estúdio 192 kbps · ~86% mais leve"
+                        : "PCM 16-bit normalizado (-0.5 dBFS) + dither"}
                 </span>
               </div>
               <div
                 role="group"
                 aria-label="Formato e compressão do arquivo de áudio"
-                className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"
               >
+                <button
+                  type="button"
+                  onClick={() => setExportFormat("mp3")}
+                  className={`text-left px-3 py-2 rounded-lg border transition-colors ${
+                    exportFormat === "mp3"
+                      ? "bg-[#131A29] border-amber-400/75 text-slate-100"
+                      : "bg-[#0E131E]/70 border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200"
+                  }`}
+                >
+                  <div className="font-semibold text-xs">MP3 Universal</div>
+                  <div className="text-[11px] opacity-85">
+                    192 kbps leve (.mp3)
+                  </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => setExportFormat("flac")}
@@ -752,7 +845,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                     FLAC Sem Perdas
                   </div>
                   <div className="text-[11px] opacity-85">
-                    Mesmo som, metade do peso
+                    Fidelidade máxima (.flac)
                   </div>
                 </button>
                 <button
@@ -798,7 +891,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
                 href="#galeria-sonora"
                 className="underline underline-offset-2 text-emerald-100 hover:text-white whitespace-nowrap shrink-0"
               >
-                Ver na Galeria Sonora
+                Ver na Galeria
               </a>
             </div>
           )}
@@ -818,7 +911,7 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
               onClick={onJumpToSynth}
               className="text-xs text-sky-400 hover:text-sky-300 underline-offset-4 hover:underline transition-colors"
             >
-              Personalizar instrumentos no Passo 2
+              Ajustar instrumentos e escalas no Passo 2
             </button>
 
             <button
@@ -829,19 +922,13 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
               {isRendering ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Criando Música...</span>
+                  <span>{renderStatus || "Criando Música..."}</span>
                 </>
               ) : (
                 <>
                   <Music2 className="w-4 h-4" />
                   <span>
-                    Passo 3 · Criar Música Otimizada (
-                    {exportFormat === "flac"
-                      ? "FLAC"
-                      : exportFormat === "opus-webm"
-                        ? "Opus"
-                        : "WAV"}{" "}
-                    Grátis)
+                    Passo 3 · Criar e Salvar Música ({formatLabelUpper})
                   </span>
                 </>
               )}
@@ -853,8 +940,8 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
           <div className="aspect-square w-full overflow-hidden rounded-md bg-[#131A29] border border-white/10 relative">
             {!coverImgFailed ? (
               <img
-                src={SOLARIS_ALBUM_COVER}
-                alt="Arte oficial da trilha sonora de Solaris"
+                src={STUDIO_ALBUM_COVER}
+                alt="Capa de álbum do estúdio musical"
                 referrerPolicy="no-referrer"
                 decoding="async"
                 onError={() => setCoverImgFailed(true)}
@@ -864,14 +951,14 @@ export const FreeThemeGenerator = memo(function FreeThemeGenerator({
               <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-slate-400">
                 <Disc3 className="w-10 h-10 text-amber-400" />
                 <span className="text-xs font-display tracking-widest">
-                  SOLARIS OST
+                  ESTÚDIO MUSICAL
                 </span>
               </div>
             )}
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Tudo acontece grátis no seu navegador. Quando terminar, sua faixa
-            aparece na Galeria Sonora com botão de baixar.
+            Suas músicas criadas ficam salvas em cache local para tocar
+            instantaneamente mesmo após atualizar a página.
           </p>
         </div>
       </form>

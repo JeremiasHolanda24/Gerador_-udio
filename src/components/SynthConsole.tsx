@@ -16,6 +16,7 @@ import {
   buildMelodySequence,
   CHORD_PROGRESSIONS,
   DEFAULT_SYNTH_PARAMS,
+  MELODY_DENSITIES,
   RHYTHM_STYLES,
   STUDIO_FINISHES,
   SYNTH_TIMBRES,
@@ -118,8 +119,8 @@ const BEGINNER_INSTRUMENTS: BeginnerInstrumentCard[] = [
   {
     key: "synthPadMix",
     previewKey: "pad",
-    label: "Fundo Espacial",
-    role: "Sintetizador contínuo que preenche o clima sideral.",
+    label: "Base de Sintetizador",
+    role: "Camada contínua de acordes que preenche a harmonia.",
     defaultOnValue: 0.72,
     accentClass: "text-sky-400",
   },
@@ -141,9 +142,9 @@ function describeBrightness(hz: number): string {
 }
 
 function describeSpace(reverb: number): string {
-  if (reverb < 0.25) return "Som sequinho e próximo";
-  if (reverb < 0.6) return "Eco espacial médio";
-  return "Espaço sideral gigante";
+  if (reverb < 0.25) return "Som seco e próximo";
+  if (reverb < 0.6) return "Eco moderado";
+  return "Sala ampla com cauda longa";
 }
 
 export const SynthConsole = memo(function SynthConsole({
@@ -599,10 +600,10 @@ export const SynthConsole = memo(function SynthConsole({
             </div>
           </div>
 
-          {/* 3 Simple Feeling Sliders */}
+          {/* Rhythm, Scale (8 tones), Density & Finish */}
           <div className="space-y-3">
             <div className="text-xs font-medium text-slate-300">
-              2. Escolha o estilo da batida e o acabamento de estúdio
+              2. Escolha o estilo da batida, o tom harmônico e a densidade das notas
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="rounded-lg border border-white/10 bg-[#07090E]/60 p-4 space-y-2.5">
@@ -640,9 +641,31 @@ export const SynthConsole = memo(function SynthConsole({
 
               <div className="rounded-lg border border-white/10 bg-[#07090E]/60 p-4 space-y-2.5">
                 <div className="text-xs font-medium text-slate-200">
-                  Acabamento Sonoro (1 Clique)
+                  Densidade das Notas & Acabamento
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {MELODY_DENSITIES.map((dens) => {
+                    const active = (params.melodyDensity ?? "balanced") === dens.id;
+                    return (
+                      <button
+                        key={dens.id}
+                        type="button"
+                        onClick={() => onChangeParams({ melodyDensity: dens.id })}
+                        className={`text-left p-2.5 rounded-lg border transition-colors ${
+                          active
+                            ? "bg-[#131A29] border-amber-400/75 text-slate-100"
+                            : "bg-[#0E131E]/60 border-white/10 text-slate-300 hover:border-white/25"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">{dens.name}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                          {dens.detail}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                   {STUDIO_FINISHES.map((finish) => {
                     const active = params.studioFinish === finish.id;
                     return (
@@ -652,22 +675,47 @@ export const SynthConsole = memo(function SynthConsole({
                         onClick={() =>
                           onChangeParams({ studioFinish: finish.id })
                         }
-                        className={`text-left p-2.5 rounded-lg border transition-colors ${
+                        className={`text-left p-2 rounded-lg border transition-colors ${
                           active
-                            ? "bg-[#131A29] border-amber-400/75 text-slate-100"
+                            ? "bg-[#131A29] border-sky-400/75 text-slate-100"
                             : "bg-[#0E131E]/60 border-white/10 text-slate-300 hover:border-white/25"
                         }`}
                       >
                         <div className="text-xs font-semibold">
                           {finish.name}
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                          {finish.detail}
-                        </div>
                       </button>
                     );
                   })}
                 </div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-white/10 bg-[#07090E]/60 p-4 space-y-2.5">
+              <div className="text-xs font-medium text-slate-200">
+                Tom e Escala da Música (8 Progressões Harmônicas)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {CHORD_PROGRESSIONS.map((prog, index) => {
+                  const active = params.progressionIndex === index;
+                  return (
+                    <button
+                      key={prog.name}
+                      type="button"
+                      onClick={() => onChangeParams({ progressionIndex: index })}
+                      className={`text-left p-2.5 rounded-lg border transition-colors ${
+                        active
+                          ? "bg-[#131A29] border-amber-400/75 text-slate-100"
+                          : "bg-[#0E131E]/60 border-white/10 text-slate-300 hover:border-white/25"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold truncate">{prog.name}</div>
+                      <div className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">
+                        {prog.keyLabel}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -760,7 +808,7 @@ export const SynthConsole = memo(function SynthConsole({
                   className="w-full solaris-slider"
                 />
                 <p className="text-xs text-slate-500">
-                  Aumente para fazer os instrumentos ecoarem como no espaço.
+                  Aumente para deixar os instrumentos com mais profundidade e eco.
                 </p>
               </div>
             </div>
@@ -807,9 +855,9 @@ export const SynthConsole = memo(function SynthConsole({
 
             <div className="space-y-3">
               <div className="text-xs font-medium text-slate-400">
-                Progressão Harmônica Orbital
+                Progressão Harmônica (8 Escalas)
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {CHORD_PROGRESSIONS.map((prog, index) => {
                   const active = params.progressionIndex === index;
                   return (
@@ -817,16 +865,16 @@ export const SynthConsole = memo(function SynthConsole({
                       key={prog.name}
                       type="button"
                       onClick={() => onChangeParams({ progressionIndex: index })}
-                      className={`text-left p-3.5 rounded-lg border transition-colors ${
+                      className={`text-left p-3 rounded-lg border transition-colors ${
                         active
                           ? "bg-[#131A29] border-sky-400/70"
                           : "bg-[#07090E]/60 border-white/10 hover:border-white/25"
                       }`}
                     >
-                      <div className="text-sm font-semibold text-slate-100">
+                      <div className="text-xs font-semibold text-slate-100 truncate">
                         {prog.name}
                       </div>
-                      <div className="text-xs font-mono text-slate-400 mt-1">
+                      <div className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">
                         {prog.keyLabel}
                       </div>
                     </button>
@@ -836,44 +884,66 @@ export const SynthConsole = memo(function SynthConsole({
             </div>
           </div>
 
-          {/* Melody & Arpeggio Generator */}
+          {/* Melody, Density & Arpeggio Generator */}
           <div className="rounded-lg border border-white/10 bg-[#07090E]/60 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-300">
-                Desenho Melódico do Arpejo Espacial
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-slate-300">
+                  Desenho Melódico e Densidade Musical
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {ARP_PATTERN_MODES.map((mode) => {
+                    const active = params.arpPatternMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => onChangeParams({ arpPatternMode: mode.id })}
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+                          active
+                            ? "bg-sky-500/20 text-sky-300 border-sky-400/60"
+                            : "bg-[#0E131E] text-slate-300 border-white/10 hover:border-white/25"
+                        }`}
+                      >
+                        {mode.name}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeParams({
+                        arpPatternMode: "cosmic-scatter",
+                        melodySeed: params.melodySeed + 1,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-medium transition-colors whitespace-nowrap"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Sortear Nova Melodia</span>
+                  </button>
+                </div>
               </div>
+
               <div className="flex flex-wrap items-center gap-2">
-                {ARP_PATTERN_MODES.map((mode) => {
-                  const active = params.arpPatternMode === mode.id;
+                {MELODY_DENSITIES.map((dens) => {
+                  const active = (params.melodyDensity ?? "balanced") === dens.id;
                   return (
                     <button
-                      key={mode.id}
+                      key={dens.id}
                       type="button"
-                      onClick={() => onChangeParams({ arpPatternMode: mode.id })}
+                      onClick={() => onChangeParams({ melodyDensity: dens.id })}
                       className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
                         active
-                          ? "bg-sky-500/20 text-sky-300 border-sky-400/60"
+                          ? "bg-amber-500/20 text-amber-300 border-amber-400/60"
                           : "bg-[#0E131E] text-slate-300 border-white/10 hover:border-white/25"
                       }`}
                     >
-                      {mode.name}
+                      Densidade: {dens.name}
                     </button>
                   );
                 })}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeParams({
-                      arpPatternMode: "cosmic-scatter",
-                      melodySeed: params.melodySeed + 1,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-medium transition-colors whitespace-nowrap"
-                >
-                  <Shuffle className="w-3.5 h-3.5" />
-                  <span>Sortear Nova Melodia</span>
-                </button>
               </div>
             </div>
 
@@ -1232,7 +1302,7 @@ export const SynthConsole = memo(function SynthConsole({
                   htmlFor="synth-reverb"
                   className="text-slate-300 font-medium"
                 >
-                  Reverberação Sideral
+                  Reverberação / Ambiência
                 </label>
                 <span className="font-mono tabular-nums text-amber-400">
                   {Math.round(params.reverbMix * 100)}%
@@ -1251,7 +1321,7 @@ export const SynthConsole = memo(function SynthConsole({
                 className="w-full solaris-slider"
               />
               <p className="text-xs text-slate-500">
-                Profundidade e cauda espacial do ambiente.
+                Profundidade e cauda acústica da sala.
               </p>
             </div>
 
@@ -1293,10 +1363,10 @@ export const SynthConsole = memo(function SynthConsole({
                   htmlFor="synth-sub"
                   className="text-slate-300 font-medium"
                 >
-                  Drone Sub-Orbital
+                  Subgrave Contínuo
                 </label>
                 <div className="flex items-center gap-2">
-                  {renderAdvAuditionBtn("sub", "Drone Sub-Orbital", "amber")}
+                  {renderAdvAuditionBtn("sub", "Subgrave", "amber")}
                   <span className="font-mono tabular-nums text-amber-400">
                     {Math.round(params.subDroneGain * 100)}%
                   </span>
@@ -1325,10 +1395,10 @@ export const SynthConsole = memo(function SynthConsole({
                   htmlFor="synth-wind"
                   className="text-slate-300 font-medium"
                 >
-                  Vento Solar Estéreo
+                  Brisa Atmosférica Estéreo
                 </label>
                 <div className="flex items-center gap-2">
-                  {renderAdvAuditionBtn("wind", "Vento Solar", "sky")}
+                  {renderAdvAuditionBtn("wind", "Brisa Atmosférica", "sky")}
                   <span className="font-mono tabular-nums text-sky-400">
                     {Math.round(params.cosmicWindGain * 100)}%
                   </span>
@@ -1347,7 +1417,7 @@ export const SynthConsole = memo(function SynthConsole({
                 className="w-full solaris-slider"
               />
               <p className="text-xs text-slate-500">
-                Brisa cósmica filtrada com varredura estéreo.
+                Textura ambiente filtrada com varredura estéreo.
               </p>
             </div>
 
@@ -1357,10 +1427,10 @@ export const SynthConsole = memo(function SynthConsole({
                   htmlFor="synth-sonar"
                   className="text-slate-300 font-medium"
                 >
-                  Pulsos de Sonar Espacial
+                  Ecos Harmônicos L/R
                 </label>
                 <div className="flex items-center gap-2">
-                  {renderAdvAuditionBtn("sonar", "Sonar Espacial", "sky")}
+                  {renderAdvAuditionBtn("sonar", "Ecos Harmônicos", "sky")}
                   <span className="font-mono tabular-nums text-sky-400">
                     {Math.round(params.sonarPulseGain * 100)}%
                   </span>

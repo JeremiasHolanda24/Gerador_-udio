@@ -1,10 +1,3 @@
-export type GameMenuState =
-  | "TITLE_MENU"
-  | "PLAYING"
-  | "CONTINUE_EXPEDITION"
-  | "CODEX"
-  | "AUDIO_SETTINGS";
-
 export type SynthTimbreId =
   | "analog-strings"
   | "fm-bells"
@@ -15,13 +8,15 @@ export type ArpPatternMode = "ascending" | "pendulum" | "cosmic-scatter";
 
 export type ExportMode = "seamless-loop" | "cinematic";
 
-export type AudioExportFormat = "flac" | "opus-webm" | "wav";
+export type AudioExportFormat = "mp3" | "flac" | "opus-webm" | "wav";
 
 export type RhythmStyle = "rock" | "electronic" | "lofi" | "orchestral";
 
 export type StudioFinish = "clean-studio" | "deep-space" | "retro-lofi";
 
 export type ArrangementStructure = "crescendo" | "steady" | "epic-finale";
+
+export type MelodyDensity = "minimal" | "balanced" | "rich";
 
 export type PreviewInstrumentId =
   | "piano"
@@ -55,6 +50,7 @@ export interface SynthParams {
   rhythmStyle: RhythmStyle;
   studioFinish: StudioFinish;
   arrangementStructure?: ArrangementStructure;
+  melodyDensity?: MelodyDensity;
   tempoBpm: number;
   progressionIndex: number;
   masterVolume: number;
@@ -99,6 +95,7 @@ export interface GeneratedTrack {
   fileExtension?: string;
   savingsPercent?: number;
   synthParams?: SynthParams;
+  cachedInDb?: boolean;
   createdAt: string;
 }
 

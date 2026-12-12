@@ -1,15 +1,16 @@
 import { memo, useState } from "react";
 import {
-  Check,
   Disc3,
   Download,
+  FolderArchive,
   Loader2,
   Pause,
   Play,
   SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
-import { SOLARIS_ALBUM_COVER, SYNTH_TIMBRES } from "../data/presets";
+import { STUDIO_ALBUM_COVER, SYNTH_TIMBRES } from "../data/presets";
 import { ActiveThemeSource, GeneratedTrack } from "../types/solaris";
 
 interface SoundtrackGalleryProps {
@@ -17,10 +18,14 @@ interface SoundtrackGalleryProps {
   activeSource: ActiveThemeSource;
   isThemePlaying: boolean;
   loadingTrackId: string | null;
+  downloadingStemsId: string | null;
+  stemsProgressText: string | null;
+  playbackError: string | null;
+  onDismissError: () => void;
   onPlayTrack: (trackId: string) => void;
-  onSetAsMainTheme: (trackId: string) => void;
   onEditInSynth: (trackId: string) => void;
   onDownloadTrack: (trackId: string) => void;
+  onDownloadStems: (trackId: string) => void;
   onDeleteTrack: (trackId: string) => void;
 }
 
@@ -29,10 +34,14 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
   activeSource,
   isThemePlaying,
   loadingTrackId,
+  downloadingStemsId,
+  stemsProgressText,
+  playbackError,
+  onDismissError,
   onPlayTrack,
-  onSetAsMainTheme,
   onEditInSynth,
   onDownloadTrack,
+  onDownloadStems,
   onDeleteTrack,
 }: SoundtrackGalleryProps) {
   const [coverFailed, setCoverFailed] = useState(false);
@@ -52,15 +61,15 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/10 pb-6">
         <div className="space-y-2">
           <p className="text-xs font-mono uppercase tracking-wider text-amber-400">
-            Histórico Salvo no Navegador
+            Histórico Persistente no Navegador
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-slate-50">
-            Galeria Sonora de Solaris
+            Galeria de Músicas Criadas
           </h2>
           <p className="text-sm text-slate-300">
-            Suas músicas criadas ficam salvas automaticamente aqui mesmo se
-            você fechar ou atualizar a página. Ouça, baixe ou defina como tema
-            principal.
+            Suas faixas ficam armazenadas em cache local para reprodução
+            instantânea, download completo ou exportação de instrumentos
+            separados (Stems .zip).
           </p>
         </div>
 
@@ -70,6 +79,23 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
         </div>
       </div>
 
+      {playbackError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-3"
+        >
+          <span>{playbackError}</span>
+          <button
+            type="button"
+            onClick={onDismissError}
+            aria-label="Fechar aviso de erro"
+            className="p-1 rounded text-rose-300 hover:text-white transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {tracks.length === 0 ? (
         <div className="rounded-lg border border-dashed border-white/15 bg-[#07090E]/50 px-6 py-12 text-center space-y-2">
           <Disc3 className="w-8 h-8 text-slate-500 mx-auto" />
@@ -77,9 +103,8 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
             Nenhuma música salva ainda
           </div>
           <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
-            Use o gerador acima para criar sua primeira trilha sonora em FLAC,
-            Opus ou WAV gratuitamente — ela ficará guardada aqui para você
-            reouvir e baixar quando quiser.
+            Use o criador acima para gerar sua primeira música em MP3, FLAC, Opus
+            ou WAV — ela ficará salva aqui com reprodução imediata.
           </p>
         </div>
       ) : (
@@ -90,6 +115,7 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
               activeSource.trackId === track.id;
             const isPlayingThis = isSelected && isThemePlaying;
             const isPreparing = loadingTrackId === track.id;
+            const isExportingStems = downloadingStemsId === track.id;
             const timbreName =
               SYNTH_TIMBRES.find((t) => t.id === track.timbre)?.name ??
               "Cordas Analógicas";
@@ -103,7 +129,7 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
                   <div className="w-14 h-14 rounded-lg overflow-hidden border border-white/10 bg-[#131A29] shrink-0">
                     {!coverFailed ? (
                       <img
-                        src={SOLARIS_ALBUM_COVER}
+                        src={STUDIO_ALBUM_COVER}
                         alt={track.title}
                         referrerPolicy="no-referrer"
                         decoding="async"
@@ -133,9 +159,15 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
                       <span>
                         {formatBytes(track.byteLength)}
                         {track.savingsPercent && track.savingsPercent > 0
-                          ? ` (-${track.savingsPercent}% peso)`
+                          ? ` (-${track.savingsPercent}%)`
                           : ""}
                       </span>
+                      {track.cachedInDb && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-emerald-400">Em cache</span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span>{track.createdAt}</span>
                     </div>
@@ -150,7 +182,11 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
                     type="button"
                     disabled={isPreparing}
                     onClick={() => onPlayTrack(track.id)}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-slate-100 text-xs font-medium transition-colors whitespace-nowrap"
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      isPlayingThis
+                        ? "bg-amber-500 text-slate-950"
+                        : "bg-white/10 hover:bg-white/15 text-slate-100"
+                    }`}
                   >
                     {isPreparing ? (
                       <>
@@ -172,24 +208,6 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
 
                   <button
                     type="button"
-                    disabled={isPreparing}
-                    onClick={() => onSetAsMainTheme(track.id)}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
-                      isSelected
-                        ? "bg-amber-500 text-slate-950"
-                        : "border border-amber-500/40 text-amber-300 hover:bg-amber-500/15"
-                    }`}
-                  >
-                    {isSelected && <Check className="w-3.5 h-3.5" />}
-                    <span>
-                      {isSelected
-                        ? "Tema Ativo na Tela Inicial"
-                        : "Definir na Tela Inicial"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => onEditInSynth(track.id)}
                     className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-sky-400/35 text-sky-200 hover:bg-sky-500/15 hover:border-sky-400/60 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
                   >
@@ -205,8 +223,28 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
-                      Baixar {(track.fileExtension ?? "wav").toUpperCase()}
+                      Baixar {(track.fileExtension ?? "mp3").toUpperCase()}
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingStemsId)}
+                    onClick={() => onDownloadStems(track.id)}
+                    title="Baixar cada instrumento separado em um arquivo .zip"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-amber-500/35 text-amber-200 hover:bg-amber-500/15 disabled:opacity-50 text-xs font-medium transition-colors whitespace-nowrap"
+                  >
+                    {isExportingStems ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{stemsProgressText || "Gerando Stems..."}</span>
+                      </>
+                    ) : (
+                      <>
+                        <FolderArchive className="w-3.5 h-3.5" />
+                        <span>Stems (.zip)</span>
+                      </>
+                    )}
                   </button>
 
                   <button
@@ -227,4 +265,3 @@ export const SoundtrackGallery = memo(function SoundtrackGallery({
     </section>
   );
 });
-

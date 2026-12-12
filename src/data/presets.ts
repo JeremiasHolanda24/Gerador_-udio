@@ -1,6 +1,7 @@
 import {
   ArrangementStructure,
   ArpPatternMode,
+  MelodyDensity,
   RhythmStyle,
   StudioFinish,
   SynthParams,
@@ -8,10 +9,7 @@ import {
   ThemePreset,
 } from "../types/solaris";
 
-export const SOLARIS_HERO_IMAGE =
-  "/src/assets/images/solaris_title_horizon_1796645936122.jpg";
-
-export const SOLARIS_ALBUM_COVER =
+export const STUDIO_ALBUM_COVER =
   "/src/assets/images/solaris_album_cover_1796645935885.jpg";
 
 export const DEFAULT_SYNTH_PARAMS: SynthParams = {
@@ -19,8 +17,8 @@ export const DEFAULT_SYNTH_PARAMS: SynthParams = {
   reverbMix: 0.62,
   synthPadMix: 0.72,
   subDroneGain: 0.52,
-  cosmicWindGain: 0.48,
-  sonarPulseGain: 0.42,
+  cosmicWindGain: 0.42,
+  sonarPulseGain: 0.38,
   arpeggioGain: 0.46,
   guitarGain: 0.45,
   acousticGuitarGain: 0.42,
@@ -32,6 +30,7 @@ export const DEFAULT_SYNTH_PARAMS: SynthParams = {
   rhythmStyle: "rock",
   studioFinish: "clean-studio",
   arrangementStructure: "crescendo",
+  melodyDensity: "balanced",
   tempoBpm: 72,
   progressionIndex: 0,
   masterVolume: 0.75,
@@ -55,16 +54,16 @@ export const SYNTH_TIMBRES: Array<{
   {
     id: "fm-bells",
     name: "Sinos FM Cristalinos",
-    detail: "Harmônicos vítreos e brilho etéreo",
+    detail: "Harmônicos vítreos e brilho metálico",
   },
   {
     id: "space-organ",
-    name: "Órgão Espacial",
-    detail: "Registros harmônicos de oitava e quinta",
+    name: "Órgão Harmônico",
+    detail: "Registros encorpados de oitava e quinta",
   },
   {
     id: "orbital-bass",
-    name: "Baixo Orbital",
+    name: "Grave Profundo",
     detail: "Corpo grave denso com ressonância quente",
   },
 ];
@@ -75,7 +74,29 @@ export const ARP_PATTERN_MODES: Array<{
 }> = [
   { id: "ascending", name: "Ascendente" },
   { id: "pendulum", name: "Pendular" },
-  { id: "cosmic-scatter", name: "Etéreo Aleatório" },
+  { id: "cosmic-scatter", name: "Melodia Livre" },
+];
+
+export const MELODY_DENSITIES: Array<{
+  id: MelodyDensity;
+  name: string;
+  detail: string;
+}> = [
+  {
+    id: "minimal",
+    name: "Minimalista",
+    detail: "Menos notas e mais espaço para respirar",
+  },
+  {
+    id: "balanced",
+    name: "Equilibrada",
+    detail: "Fluxo natural entre melodia e ritmo",
+  },
+  {
+    id: "rich",
+    name: "Rica / Intensa",
+    detail: "Mais notas, camadas e preenchimentos",
+  },
 ];
 
 export const RHYTHM_STYLES: Array<{
@@ -117,8 +138,8 @@ export const STUDIO_FINISHES: Array<{
   },
   {
     id: "deep-space",
-    name: "Espacial Profundo",
-    detail: "Eco amplo e brilho sideral envolvente",
+    name: "Ambiência Ampla",
+    detail: "Eco largo e brilho envolvente",
   },
   {
     id: "retro-lofi",
@@ -151,14 +172,14 @@ export const ARRANGEMENT_STRUCTURES: Array<{
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
-    id: "aurora-solar",
-    name: "Aurora Solar",
-    subtitle: "Tema principal contemplativo · 72 BPM",
+    id: "aurora-contemplativa",
+    name: "Aurora Contemplativa",
+    subtitle: "Clima equilibrado · 72 BPM",
     bpm: 72,
-    atmosphere: "Vácuo estelar profundo e vento solar suave",
-    synthCharacter: "Piano, violino, violão, guitarra rock e bateria em harmonia",
+    atmosphere: "Atmosfera envolvente e harmonia suave",
+    synthCharacter: "Piano, violino, violão, guitarra limpa e bateria em harmonia",
     description:
-      "Tema principal da tela inicial de Solaris unindo sintetizadores espaciais, piano expressivo, violino com vibrato, violão dedilhado, guitarra rock e bateria marcante.",
+      "Arranjo equilibrado unindo sintetizadores suaves, piano expressivo, violino com vibrato, violão dedilhado, guitarra limpa e bateria marcante.",
     synthConfig: {
       progressionIndex: 0,
       tempoBpm: 72,
@@ -166,8 +187,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       reverbMix: 0.64,
       synthPadMix: 0.7,
       subDroneGain: 0.5,
-      cosmicWindGain: 0.45,
-      sonarPulseGain: 0.38,
+      cosmicWindGain: 0.4,
+      sonarPulseGain: 0.36,
       arpeggioGain: 0.42,
       guitarGain: 0.45,
       acousticGuitarGain: 0.42,
@@ -178,16 +199,17 @@ export const THEME_PRESETS: ThemePreset[] = [
       drumsGain: 0.46,
       rhythmStyle: "rock",
       studioFinish: "deep-space",
+      melodyDensity: "balanced",
       synthTimbre: "analog-strings",
       arpPatternMode: "pendulum",
     },
   },
   {
-    id: "deriva-nebular",
-    name: "Deriva Nebular",
-    subtitle: "Ambiência etérea de longa exposição · 64 BPM",
+    id: "horizonte-sonhador",
+    name: "Horizonte Sonhador",
+    subtitle: "Ambiência etérea · 64 BPM",
     bpm: 64,
-    atmosphere: "Nebulosa distante e reverberação sideral ampla",
+    atmosphere: "Reverberação ampla e clima suspenso",
     synthCharacter: "Violino solista, flauta suave, violão e baixo profundo",
     description:
       "Atmosfera hipnótica e suspensa em Fá maior, destacando violino expressivo, flauta etérea, dedilhado de violão e subgraves profundos.",
@@ -198,8 +220,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       reverbMix: 0.82,
       synthPadMix: 0.64,
       subDroneGain: 0.74,
-      cosmicWindGain: 0.68,
-      sonarPulseGain: 0.54,
+      cosmicWindGain: 0.62,
+      sonarPulseGain: 0.5,
       arpeggioGain: 0.25,
       guitarGain: 0.32,
       acousticGuitarGain: 0.52,
@@ -210,28 +232,29 @@ export const THEME_PRESETS: ThemePreset[] = [
       drumsGain: 0.28,
       rhythmStyle: "orchestral",
       studioFinish: "deep-space",
+      melodyDensity: "minimal",
       synthTimbre: "orbital-bass",
       arpPatternMode: "cosmic-scatter",
     },
   },
   {
-    id: "ignicao-orbital",
-    name: "Ignição Orbital",
-    subtitle: "Space Rock cinematográfico · 92 BPM",
-    bpm: 92,
-    atmosphere: "Órbita baixa sobre estrela dourada",
+    id: "energia-cinematica",
+    name: "Energia Rock & Synth",
+    subtitle: "Ritmo cinematográfico · 96 BPM",
+    bpm: 96,
+    atmosphere: "Dinâmica forte e ritmo pulsante",
     synthCharacter: "Guitarra limpa, baixo elétrico, bateria rock e piano",
     description:
-      "Variação energética de rock espacial em Dó Lídio com power chords de guitarra limpa, baixo elétrico, bateria rock com pratos, piano e violino épico.",
+      "Variação energética em Dó Lídio com power chords de guitarra limpa, baixo elétrico, bateria rock com pratos, piano e violino épico.",
     synthConfig: {
       progressionIndex: 2,
-      tempoBpm: 92,
+      tempoBpm: 96,
       filterCutoff: 2150,
       reverbMix: 0.54,
       synthPadMix: 0.76,
       subDroneGain: 0.6,
-      cosmicWindGain: 0.34,
-      sonarPulseGain: 0.3,
+      cosmicWindGain: 0.3,
+      sonarPulseGain: 0.28,
       arpeggioGain: 0.56,
       guitarGain: 0.72,
       acousticGuitarGain: 0.28,
@@ -242,38 +265,40 @@ export const THEME_PRESETS: ThemePreset[] = [
       drumsGain: 0.78,
       rhythmStyle: "rock",
       studioFinish: "clean-studio",
+      melodyDensity: "rich",
       synthTimbre: "space-organ",
       arpPatternMode: "ascending",
     },
   },
   {
-    id: "silencio-de-eter",
-    name: "Silêncio de Éter",
-    subtitle: "Minimalismo meditativo · 58 BPM",
+    id: "acustico-relaxante",
+    name: "Acústico & Lo-Fi Suave",
+    subtitle: "Minimalismo calmo · 58 BPM",
     bpm: 58,
-    atmosphere: "Silêncio absoluto entre anéis planetários",
+    atmosphere: "Textura acolhedora e batida macia",
     synthCharacter: "Piano intimista, violão acústico, flauta e sinos suaves",
     description:
-      "Tema minimalista e introspectivo combinando piano intimista, violão dedilhado suave, flauta etérea e brisa cósmica.",
+      "Tema minimalista e introspectivo em Dó Menor Lo-Fi combinando piano intimista, violão dedilhado suave, flauta e batida relaxante.",
     synthConfig: {
-      progressionIndex: 3,
+      progressionIndex: 7,
       tempoBpm: 58,
       filterCutoff: 960,
-      reverbMix: 0.78,
-      synthPadMix: 0.54,
-      subDroneGain: 0.38,
-      cosmicWindGain: 0.42,
-      sonarPulseGain: 0.48,
-      arpeggioGain: 0.38,
-      guitarGain: 0.22,
-      acousticGuitarGain: 0.64,
-      pianoGain: 0.68,
-      violinGain: 0.4,
-      bassGain: 0.38,
+      reverbMix: 0.74,
+      synthPadMix: 0.5,
+      subDroneGain: 0.36,
+      cosmicWindGain: 0.32,
+      sonarPulseGain: 0.4,
+      arpeggioGain: 0.34,
+      guitarGain: 0.18,
+      acousticGuitarGain: 0.68,
+      pianoGain: 0.72,
+      violinGain: 0.36,
+      bassGain: 0.42,
       fluteGain: 0.46,
-      drumsGain: 0.18,
+      drumsGain: 0.28,
       rhythmStyle: "lofi",
       studioFinish: "retro-lofi",
+      melodyDensity: "minimal",
       synthTimbre: "fm-bells",
       arpPatternMode: "cosmic-scatter",
     },
@@ -289,7 +314,7 @@ export interface ChordProgression {
 
 export const CHORD_PROGRESSIONS: ChordProgression[] = [
   {
-    name: "Aurora em Lá Menor",
+    name: "Lá Menor Contemplativo",
     keyLabel: "Am9 · Fmaj7 · Cmaj9 · Em7",
     chords: [
       [110.0, 164.81, 220.0, 246.94, 261.63],
@@ -309,7 +334,7 @@ export const CHORD_PROGRESSIONS: ChordProgression[] = [
     ],
   },
   {
-    name: "Nebulosa em Fá Maior",
+    name: "Fá Maior Sonhador",
     keyLabel: "Fmaj9 · Dm9 · Bbmaj7 · Csus4",
     chords: [
       [87.31, 130.81, 174.61, 220.0, 261.63],
@@ -329,7 +354,7 @@ export const CHORD_PROGRESSIONS: ChordProgression[] = [
     ],
   },
   {
-    name: "Eclipse em Dó Lídio",
+    name: "Dó Lídio Épico",
     keyLabel: "Cmaj7#11 · D/C · Bm7 · Em9",
     chords: [
       [130.81, 196.0, 246.94, 329.63, 369.99],
@@ -349,7 +374,7 @@ export const CHORD_PROGRESSIONS: ChordProgression[] = [
     ],
   },
   {
-    name: "Vácuo em Ré Dórico",
+    name: "Ré Dórico Misterioso",
     keyLabel: "Dm9 · G13 · Am7 · Cmaj7",
     chords: [
       [73.42, 110.0, 146.83, 174.61, 220.0],
@@ -368,6 +393,86 @@ export const CHORD_PROGRESSIONS: ChordProgression[] = [
       { freq: 659.25, label: "E5" },
     ],
   },
+  {
+    name: "Mi Menor Rock & Synth",
+    keyLabel: "Em9 · Cmaj7 · G · D/F#",
+    chords: [
+      [82.41, 123.47, 164.81, 196.0, 246.94],
+      [130.81, 164.81, 196.0, 246.94, 293.66],
+      [98.0, 146.83, 196.0, 246.94, 293.66],
+      [92.5, 146.83, 185.0, 220.0, 293.66],
+    ],
+    scalePool: [
+      { freq: 329.63, label: "E4" },
+      { freq: 369.99, label: "F#4" },
+      { freq: 392.0, label: "G4" },
+      { freq: 440.0, label: "A4" },
+      { freq: 493.88, label: "B4" },
+      { freq: 523.25, label: "C5" },
+      { freq: 587.33, label: "D5" },
+      { freq: 659.25, label: "E5" },
+    ],
+  },
+  {
+    name: "Sol Maior Luminoso",
+    keyLabel: "Gmaj9 · D/F# · Em7 · Cadd9",
+    chords: [
+      [98.0, 146.83, 196.0, 246.94, 293.66],
+      [92.5, 146.83, 185.0, 220.0, 293.66],
+      [82.41, 123.47, 164.81, 196.0, 246.94],
+      [130.81, 164.81, 196.0, 246.94, 293.66],
+    ],
+    scalePool: [
+      { freq: 392.0, label: "G4" },
+      { freq: 440.0, label: "A4" },
+      { freq: 493.88, label: "B4" },
+      { freq: 587.33, label: "D5" },
+      { freq: 659.25, label: "E5" },
+      { freq: 739.99, label: "F#5" },
+      { freq: 783.99, label: "G5" },
+      { freq: 880.0, label: "A5" },
+    ],
+  },
+  {
+    name: "Si Menor Tenso / Ação",
+    keyLabel: "Bm7 · Gmaj7 · Em9 · F#m7",
+    chords: [
+      [123.47, 185.0, 246.94, 293.66, 369.99],
+      [98.0, 146.83, 196.0, 246.94, 293.66],
+      [82.41, 123.47, 164.81, 196.0, 246.94],
+      [92.5, 138.59, 185.0, 220.0, 277.18],
+    ],
+    scalePool: [
+      { freq: 493.88, label: "B4" },
+      { freq: 554.37, label: "C#5" },
+      { freq: 587.33, label: "D5" },
+      { freq: 659.25, label: "E5" },
+      { freq: 739.99, label: "F#5" },
+      { freq: 783.99, label: "G5" },
+      { freq: 880.0, label: "A5" },
+      { freq: 987.77, label: "B5" },
+    ],
+  },
+  {
+    name: "Dó Menor Lo-Fi / Nostálgico",
+    keyLabel: "Cm9 · Abmaj7 · Fm9 · G7sus4",
+    chords: [
+      [130.81, 196.0, 233.08, 293.66, 349.23],
+      [103.83, 155.56, 196.0, 246.94, 311.13],
+      [87.31, 130.81, 174.61, 207.65, 261.63],
+      [98.0, 146.83, 196.0, 261.63, 293.66],
+    ],
+    scalePool: [
+      { freq: 261.63, label: "C4" },
+      { freq: 311.13, label: "Eb4" },
+      { freq: 349.23, label: "F4" },
+      { freq: 392.0, label: "G4" },
+      { freq: 466.16, label: "Bb4" },
+      { freq: 523.25, label: "C5" },
+      { freq: 587.33, label: "D5" },
+      { freq: 622.25, label: "Eb5" },
+    ],
+  },
 ];
 
 export function buildMelodySequence(
@@ -379,7 +484,7 @@ export function buildMelodySequence(
     CHORD_PROGRESSIONS[progressionIndex % CHORD_PROGRESSIONS.length];
   const pool = prog.scalePool;
 
-  // Deterministic PRNG based on seed so live synth and offline WAV match identically
+  // Deterministic PRNG based on seed so live synth and offline export match identically
   let state = (seed * 1664525 + 1013904223) >>> 0;
   const nextRand = () => {
     state = (state * 1664525 + 1013904223) >>> 0;
@@ -388,7 +493,10 @@ export function buildMelodySequence(
 
   if (mode === "ascending") {
     const startOffset = seed % 3;
-    return Array.from({ length: 8 }, (_, idx) => pool[(idx + startOffset) % pool.length]);
+    return Array.from(
+      { length: 8 },
+      (_, idx) => pool[(idx + startOffset) % pool.length]
+    );
   }
 
   if (mode === "pendulum") {
@@ -409,73 +517,3 @@ export function buildMelodySequence(
   }
   return motif;
 }
-
-export interface ExpeditionSector {
-  id: string;
-  name: string;
-  coordinates: string;
-  elapsed: string;
-  integrity: string;
-  description: string;
-}
-
-export const EXPEDITION_SECTORS: ExpeditionSector[] = [
-  {
-    id: "aethelgard",
-    name: "Setor Aethelgard",
-    coordinates: "RA 18h 36m · DEC +38° 47'",
-    elapsed: "04h 18m",
-    integrity: "94% Casco",
-    description:
-      "Órbita alta da estação de retransmissão eclipsada pela corona âmbar.",
-  },
-  {
-    id: "anel-cinzas",
-    name: "Anel de Cinzas",
-    coordinates: "RA 19h 12m · DEC -12° 04'",
-    elapsed: "11h 42m",
-    integrity: "81% Casco",
-    description:
-      "Cinturão de silicato magnetizado onde ecos acústicos se propagam no plasma.",
-  },
-  {
-    id: "nucleo-helio",
-    name: "Núcleo de Hélio",
-    coordinates: "RA 21h 04m · DEC +05° 19'",
-    elapsed: "19h 05m",
-    integrity: "68% Casco",
-    description:
-      "Zona interna próxima à fotosfera de Solaris, região de alta ressonância.",
-  },
-];
-
-export interface CodexEntry {
-  index: string;
-  title: string;
-  summary: string;
-  detail: string;
-}
-
-export const CODEX_ENTRIES: CodexEntry[] = [
-  {
-    index: "01",
-    title: "A Estrela Solaris",
-    summary: "Anã alaranjada envolta em poeira ressonante.",
-    detail:
-      "Descoberta na borda externa do Braço de Órion, Solaris emite pulsações magnéticas regulares que podem ser convertidas em harmônicos graves de baixa frequência pelos sensores da nave.",
-  },
-  {
-    index: "02",
-    title: "Arquitetura da Trilha Sonora",
-    summary: "Fusão entre vácuo espacial e síntese analógica.",
-    detail:
-      "A identidade sonora de Solaris nasce do contraste entre o silêncio profundo do espaço sideral e o calor orgânico de osciladores analógicos filtrados, ecos de sonar e reverberação de longa cauda.",
-  },
-  {
-    index: "03",
-    title: "Protocolo de Escuta Orbital",
-    summary: "Telemetria convertida em paisagem sonora.",
-    detail:
-      "Durante a tela inicial e o voo orbital, o sintetizador adapta o corte do filtro, os pulsos de sonar e o arpejo harmônico conforme a proximidade da coroa estelar.",
-  },
-];

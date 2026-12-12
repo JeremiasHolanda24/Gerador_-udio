@@ -2,21 +2,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   packageRenderedTrackBuffer,
   renderSynthTrackBuffer,
+  renderTrackStemsZip,
   sanitizeEngineParams,
   solarisSynth,
 } from "./audio/solarisSynthEngine";
 import {
+  deleteCachedTrackAudio,
+  getCachedTrackAudio,
+  putCachedTrackAudio,
+} from "./audio/trackAudioCache";
+import {
   FreeThemeGenerator,
   RemixDraftSeed,
 } from "./components/FreeThemeGenerator";
-import { SolarisTitleScreen } from "./components/SolarisTitleScreen";
+import { PlayerBar } from "./components/PlayerBar";
 import { SoundtrackGallery } from "./components/SoundtrackGallery";
 import { SynthConsole } from "./components/SynthConsole";
 import { DEFAULT_SYNTH_PARAMS } from "./data/presets";
 import {
   ActiveThemeSource,
   AudioExportFormat,
-  GameMenuState,
   GeneratedTrack,
   PreviewInstrumentId,
   SynthParams,
@@ -29,9 +34,15 @@ function inferLegacyFormat(
   fileExtension?: unknown,
   mimeType?: unknown
 ): AudioExportFormat {
-  if (format === "flac" || format === "opus-webm" || format === "wav") {
+  if (
+    format === "mp3" ||
+    format === "flac" ||
+    format === "opus-webm" ||
+    format === "wav"
+  ) {
     return format;
   }
+  if (fileExtension === "mp3" || mimeType === "audio/mpeg") return "mp3";
   if (fileExtension === "wav" || mimeType === "audio/wav") return "wav";
   if (fileExtension === "webm" || mimeType === "audio/webm") return "opus-webm";
   return "flac";
@@ -77,11 +88,11 @@ function loadSavedTracksFromStorage(): GeneratedTrack[] {
           title:
             typeof t.title === "string" && t.title.trim()
               ? t.title
-              : "Tema de Solaris",
+              : "Música do Estúdio",
           engineLabel:
             typeof t.engineLabel === "string" && t.engineLabel.trim()
               ? t.engineLabel
-              : "Loop Perfeito · Áudio Otimizado",
+              : "Loop Contínuo · Áudio Otimizado",
           description: typeof t.description === "string" ? t.description : "",
           createdAt: typeof t.createdAt === "string" ? t.createdAt : "Salvo",
           audioUrl: "",
@@ -90,8 +101,15 @@ function loadSavedTracksFromStorage(): GeneratedTrack[] {
           timbre: sanitizedParams.synthTimbre,
           exportMode: t.exportMode === "cinematic" ? "cinematic" : "seamless-loop",
           format: inferredFormat,
+          fileExtension:
+            typeof t.fileExtension === "string" && t.fileExtension.trim()
+              ? t.fileExtension
+              : inferredFormat === "opus-webm"
+                ? "webm"
+                : inferredFormat,
           byteLength: parseFiniteNumber(t.byteLength, 0),
           synthParams: sanitizedParams,
+          cachedInDb: Boolean(t.cachedInDb),
         };
       });
   } catch {
@@ -100,11 +118,17 @@ function loadSavedTracksFromStorage(): GeneratedTrack[] {
 }
 
 export default function App() {
-  const [menuState, setMenuState] = useState<GameMenuState>("TITLE_MENU");
   const [tracks, setTracks] = useState<GeneratedTrack[]>(() =>
     loadSavedTracksFromStorage()
   );
   const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
+  const [downloadingStemsId, setDownloadingStemsId] = useState<string | null>(
+    null
+  );
+  const [stemsProgressText, setStemsProgressText] = useState<string | null>(
+    null
+  );
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<ActiveThemeSource>({
     kind: "synth",
   });
@@ -141,7 +165,7 @@ export default function App() {
   const activeGeneratedTrack =
     activeSource.kind === "track"
       ? tracks.find((t) => t.id === activeSource.trackId) ?? null
-      : tracks[0] ?? null;
+      : null;
 
   useEffect(() => {
     solarisSynth.setTrackVolume(volume);
@@ -170,12 +194,24 @@ export default function App() {
     }
   }, [tracks]);
 
+  const trackDuckTimerRef = useRef<number | null>(null);
+  const playRequestSeqRef = useRef<number>(0);
+
+  const clearTrackDuckTimer = useCallback(() => {
+    if (trackDuckTimerRef.current !== null) {
+      window.clearTimeout(trackDuckTimerRef.current);
+      trackDuckTimerRef.current = null;
+    }
+  }, []);
+
   const stopAllAudio = useCallback(() => {
+    playRequestSeqRef.current++;
+    clearTrackDuckTimer();
     solarisSynth.stopPreview();
     solarisSynth.stop();
     solarisSynth.pauseTrackBuffer();
     setIsThemePlaying(false);
-  }, []);
+  }, [clearTrackDuckTimer]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -200,7 +236,10 @@ export default function App() {
   }, [stopAllAudio]);
 
   const playSynthTheme = useCallback(() => {
+    playRequestSeqRef.current++;
+    clearTrackDuckTimer();
     solarisSynth.unlockAudio();
+    solarisSynth.stopPreview();
     solarisSynth.pauseTrackBuffer();
     solarisSynth.start({
       ...synthParamsRef.current,
@@ -209,7 +248,8 @@ export default function App() {
     setActiveSource({ kind: "synth" });
     setActiveAnalyser(solarisSynth.getAnalyser());
     setIsThemePlaying(true);
-  }, []);
+    setPlaybackError(null);
+  }, [clearTrackDuckTimer]);
 
   const ensureTrackBufferForPlay = useCallback(
     async (
@@ -218,18 +258,59 @@ export default function App() {
     ): Promise<{ track: GeneratedTrack; buffer: AudioBuffer } | null> => {
       const target =
         explicitTrack ?? tracksRef.current.find((t) => t.id === trackId) ?? null;
-      if (!target) return null;
+      if (!target) {
+        setPlaybackError("Faixa não encontrada na galeria.");
+        return null;
+      }
+
       const existingBuffer = trackBuffersRef.current.get(target.id);
       if (existingBuffer) {
         return { track: target, buffer: existingBuffer };
       }
+
       if (loadingTrackIdRef.current) return null;
 
       loadingTrackIdRef.current = target.id;
       setLoadingTrackId(target.id);
+      setPlaybackError(null);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
       try {
+        // 1) Try IndexedDB cache first for instant load across reloads
+        const cached = await getCachedTrackAudio(target.id);
+        if (cached) {
+          try {
+            const decoded = await solarisSynth.decodeAudioBlobToBuffer(
+              cached.blob
+            );
+            if (!decoded || decoded.length === 0 || decoded.duration < 0.5) {
+              throw new Error("EMPTY_DECODED_BUFFER");
+            }
+            trackBuffersRef.current.set(target.id, decoded);
+            const cachedUrl = target.audioUrl || URL.createObjectURL(cached.blob);
+            const updatedFromCache: GeneratedTrack = {
+              ...target,
+              audioUrl: cachedUrl,
+              mimeType: cached.mimeType,
+              byteLength: cached.byteLength,
+              fileExtension: cached.fileExtension,
+              savingsPercent: cached.savingsPercent,
+              engineLabel: cached.engineLabel,
+              cachedInDb: true,
+              durationSeconds: cached.actualDurationSeconds || decoded.duration,
+            };
+            setTracks((prev) =>
+              prev.map((item) =>
+                item.id === updatedFromCache.id ? updatedFromCache : item
+              )
+            );
+            return { track: updatedFromCache, buffer: decoded };
+          } catch {
+            // Fall through to re-synthesize if stored blob codec isn't decodable
+          }
+        }
+
+        // 2) Render fresh AudioBuffer deterministically (proportional timeout inside engine)
         const recipe = sanitizeEngineParams(
           target.synthParams,
           parseFiniteNumber(target.bpm, DEFAULT_SYNTH_PARAMS.tempoBpm),
@@ -247,12 +328,12 @@ export default function App() {
         const exportMode =
           target.exportMode === "cinematic" ? "cinematic" : "seamless-loop";
 
-        const rendered = await Promise.race([
-          renderSynthTrackBuffer(recipe, safeDuration, exportMode, desiredFormat),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Track render safety timeout")), 15000)
-          ),
-        ]);
+        const rendered = await renderSynthTrackBuffer(
+          recipe,
+          safeDuration,
+          exportMode,
+          desiredFormat
+        );
 
         trackBuffersRef.current.set(target.id, rendered.audioBuffer);
 
@@ -265,7 +346,12 @@ export default function App() {
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
         return { track: updated, buffer: rendered.audioBuffer };
-      } catch {
+      } catch (err) {
+        setPlaybackError(
+          err instanceof Error
+            ? `Não foi possível preparar "${target.title}": ${err.message}`
+            : `Falha ao renderizar "${target.title}".`
+        );
         return null;
       } finally {
         loadingTrackIdRef.current = null;
@@ -292,10 +378,35 @@ export default function App() {
       if (!silentBackground) {
         loadingTrackIdRef.current = target.id;
         setLoadingTrackId(target.id);
+        setPlaybackError(null);
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
 
       try {
+        const cached = await getCachedTrackAudio(target.id);
+        if (cached) {
+          const cachedUrl = target.audioUrl || URL.createObjectURL(cached.blob);
+          const updatedFromCache: GeneratedTrack = {
+            ...target,
+            audioUrl: cachedUrl,
+            mimeType: cached.mimeType,
+            byteLength: cached.byteLength,
+            fileExtension: cached.fileExtension,
+            savingsPercent: cached.savingsPercent,
+            engineLabel: cached.engineLabel,
+            format: cached.format,
+            cachedInDb: true,
+            durationSeconds:
+              cached.actualDurationSeconds || target.durationSeconds,
+          };
+          setTracks((prev) =>
+            prev.map((item) =>
+              item.id === updatedFromCache.id ? updatedFromCache : item
+            )
+          );
+          return updatedFromCache;
+        }
+
         const recipe = sanitizeEngineParams(
           target.synthParams,
           parseFiniteNumber(target.bpm, DEFAULT_SYNTH_PARAMS.tempoBpm),
@@ -331,6 +442,19 @@ export default function App() {
           desiredFormat
         );
 
+        const persisted = await putCachedTrackAudio({
+          id: target.id,
+          blob: packaged.blob,
+          mimeType: packaged.mimeType,
+          fileExtension: packaged.fileExtension,
+          byteLength: packaged.byteLength,
+          savingsPercent: packaged.savingsPercent,
+          engineLabel: packaged.engineLabel,
+          actualDurationSeconds: packaged.actualDurationSeconds || safeDuration,
+          format: packaged.format,
+          updatedAt: Date.now(),
+        });
+
         const updated: GeneratedTrack = {
           ...target,
           synthParams: recipe,
@@ -341,13 +465,21 @@ export default function App() {
           fileExtension: packaged.fileExtension,
           savingsPercent: packaged.savingsPercent,
           engineLabel: packaged.engineLabel,
+          cachedInDb: persisted,
           durationSeconds: packaged.actualDurationSeconds || safeDuration,
         };
         setTracks((prev) =>
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
         return updated;
-      } catch {
+      } catch (err) {
+        if (!silentBackground) {
+          setPlaybackError(
+            err instanceof Error
+              ? `Erro ao preparar arquivo de "${target.title}": ${err.message}`
+              : `Erro ao preparar download de "${target.title}".`
+          );
+        }
         return null;
       } finally {
         if (!silentBackground) {
@@ -365,11 +497,13 @@ export default function App() {
       explicitTrack?: GeneratedTrack,
       options?: { resumeOffset?: boolean }
     ) => {
-      // Unlock Web Audio AudioContext synchronously inside user click before any async render
+      const requestSeq = ++playRequestSeqRef.current;
+      clearTrackDuckTimer();
       solarisSynth.unlockAudio();
+      solarisSynth.stopPreview();
 
       const prepared = await ensureTrackBufferForPlay(trackId, explicitTrack);
-      if (!prepared) return;
+      if (!prepared || playRequestSeqRef.current !== requestSeq) return;
 
       const { track: ready, buffer } = prepared;
 
@@ -401,12 +535,11 @@ export default function App() {
       setActiveAnalyser(solarisSynth.getAnalyser());
       setIsThemePlaying(true);
 
-      // Quietly prepare downloadable audio file in background after playback begins
-      if (!ready.audioUrl) {
+      if (!ready.audioUrl || !ready.cachedInDb) {
         void ensureTrackAudioReady(ready.id, ready, true);
       }
     },
-    [ensureTrackBufferForPlay, ensureTrackAudioReady]
+    [clearTrackDuckTimer, ensureTrackBufferForPlay, ensureTrackAudioReady]
   );
 
   const handleToggleThemePlay = useCallback(() => {
@@ -423,17 +556,6 @@ export default function App() {
       playSynthTheme();
     }
   }, [stopAllAudio, playGeneratedTrack, playSynthTheme]);
-
-  const handleSelectSource = useCallback(
-    (source: ActiveThemeSource) => {
-      if (source.kind === "synth") {
-        playSynthTheme();
-      } else {
-        void playGeneratedTrack(source.trackId);
-      }
-    },
-    [playSynthTheme, playGeneratedTrack]
-  );
 
   const handleSeekTrack = useCallback((seconds: number) => {
     solarisSynth.seekTrackBuffer(seconds);
@@ -464,6 +586,8 @@ export default function App() {
   }, []);
 
   const handleApplyPromptAndPlay = useCallback((patch: Partial<SynthParams>) => {
+    playRequestSeqRef.current++;
+    clearTrackDuckTimer();
     const merged = {
       ...synthParamsRef.current,
       ...patch,
@@ -471,23 +595,21 @@ export default function App() {
     };
     synthParamsRef.current = merged;
     setSynthParams(merged);
+    solarisSynth.unlockAudio();
+    solarisSynth.stopPreview();
     solarisSynth.pauseTrackBuffer();
     solarisSynth.start(merged);
     setActiveSource({ kind: "synth" });
     setActiveAnalyser(solarisSynth.getAnalyser());
     setIsThemePlaying(true);
-  }, []);
-
-  const trackDuckTimerRef = useRef<number | null>(null);
+    setPlaybackError(null);
+  }, [clearTrackDuckTimer]);
 
   const handleStopPreview = useCallback(() => {
     solarisSynth.stopPreview();
-    if (trackDuckTimerRef.current !== null) {
-      window.clearTimeout(trackDuckTimerRef.current);
-      trackDuckTimerRef.current = null;
-    }
+    clearTrackDuckTimer();
     solarisSynth.setTrackVolume(volumeRef.current);
-  }, []);
+  }, [clearTrackDuckTimer]);
 
   const handlePreviewInstrument = useCallback((instrument: PreviewInstrumentId) => {
     if (solarisSynth.isTrackPlaying()) {
@@ -522,9 +644,23 @@ export default function App() {
   }, []);
 
   const handleTrackGenerated = useCallback(
-    (track: GeneratedTrack, audioBuffer?: AudioBuffer) => {
+    (track: GeneratedTrack, audioBuffer?: AudioBuffer, audioBlob?: Blob) => {
       if (audioBuffer) {
         trackBuffersRef.current.set(track.id, audioBuffer);
+      }
+      if (audioBlob) {
+        void putCachedTrackAudio({
+          id: track.id,
+          blob: audioBlob,
+          mimeType: track.mimeType,
+          fileExtension: track.fileExtension ?? "mp3",
+          byteLength: track.byteLength,
+          savingsPercent: track.savingsPercent ?? 0,
+          engineLabel: track.engineLabel,
+          actualDurationSeconds: track.durationSeconds,
+          format: track.format ?? "mp3",
+          updatedAt: Date.now(),
+        });
       }
       setTracks((prev) => [track, ...prev]);
       void playGeneratedTrack(track.id, track);
@@ -547,21 +683,14 @@ export default function App() {
     [stopAllAudio, playGeneratedTrack]
   );
 
-  const handleSetAsMainTheme = useCallback(
-    (trackId: string) => {
-      void playGeneratedTrack(trackId);
-      document
-        .getElementById("tela-inicial")
-        ?.scrollIntoView({ behavior: "smooth" });
-    },
-    [playGeneratedTrack]
-  );
-
   const handleEditTrackInSynth = useCallback((trackId: string) => {
     const target = tracksRef.current.find((t) => t.id === trackId);
     if (!target) return;
 
+    playRequestSeqRef.current++;
+    clearTrackDuckTimer();
     solarisSynth.unlockAudio();
+    solarisSynth.stopPreview();
     solarisSynth.pauseTrackBuffer();
 
     const restoredParams: SynthParams = {
@@ -579,10 +708,11 @@ export default function App() {
     setActiveSource({ kind: "synth" });
     setActiveAnalyser(solarisSynth.getAnalyser());
     setIsThemePlaying(true);
+    setPlaybackError(null);
 
     const baseTitle = target.title.replace(/\s*\(Remix\)$/i, "").trim();
     setRemixDraft({
-      title: `${baseTitle || "Tema de Solaris"} (Remix)`,
+      title: `${baseTitle || "Música do Estúdio"} (Remix)`,
       description: target.description,
       exportMode: target.exportMode === "cinematic" ? "cinematic" : "seamless-loop",
       exportFormat: inferLegacyFormat(
@@ -607,10 +737,10 @@ export default function App() {
         ready.title
           .toLowerCase()
           .replace(/[^a-z0-9]+/gi, "-")
-          .replace(/^-|-$/g, "") || "solaris-theme";
+          .replace(/^-|-$/g, "") || "musica-estudio";
       const anchor = document.createElement("a");
       anchor.href = ready.audioUrl;
-      anchor.download = `${safeFilename}.${ready.fileExtension ?? "wav"}`;
+      anchor.download = `${safeFilename}.${ready.fileExtension ?? "mp3"}`;
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
@@ -618,9 +748,74 @@ export default function App() {
     [ensureTrackAudioReady]
   );
 
+  const handleDownloadStems = useCallback(async (trackId: string) => {
+    const target = tracksRef.current.find((t) => t.id === trackId);
+    if (!target || downloadingStemsId) return;
+
+    setDownloadingStemsId(trackId);
+    setStemsProgressText("Preparando instrumentos...");
+    setPlaybackError(null);
+
+    try {
+      const recipe = sanitizeEngineParams(
+        target.synthParams,
+        parseFiniteNumber(target.bpm, DEFAULT_SYNTH_PARAMS.tempoBpm),
+        target.timbre
+      );
+      const safeDuration = Math.min(
+        180,
+        Math.max(4, parseFiniteNumber(target.durationSeconds, 30))
+      );
+      const exportMode =
+        target.exportMode === "cinematic" ? "cinematic" : "seamless-loop";
+      const desiredFormat = inferLegacyFormat(
+        target.format,
+        target.fileExtension,
+        target.mimeType
+      );
+      const stemFormat: AudioExportFormat =
+        desiredFormat === "opus-webm" ? "mp3" : desiredFormat;
+
+      const result = await renderTrackStemsZip(
+        recipe,
+        safeDuration,
+        exportMode,
+        stemFormat,
+        (completed, total, label) => {
+          setStemsProgressText(`${label} (${completed}/${total})`);
+        }
+      );
+
+      const safeFilename =
+        target.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/gi, "-")
+          .replace(/^-|-$/g, "") || "musica-stems";
+
+      const zipUrl = URL.createObjectURL(result.blob);
+      const anchor = document.createElement("a");
+      anchor.href = zipUrl;
+      anchor.download = `${safeFilename}-stems.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(zipUrl), 1500);
+    } catch (err) {
+      setPlaybackError(
+        err instanceof Error
+          ? `Não foi possível gerar o pacote de instrumentos: ${err.message}`
+          : "Erro ao exportar instrumentos separados (.zip)."
+      );
+    } finally {
+      setDownloadingStemsId(null);
+      setStemsProgressText(null);
+    }
+  }, [downloadingStemsId]);
+
   const handleDeleteTrack = useCallback(
     (trackId: string) => {
       trackBuffersRef.current.delete(trackId);
+      void deleteCachedTrackAudio(trackId);
       if (
         activeSourceRef.current.kind === "track" &&
         activeSourceRef.current.trackId === trackId
@@ -644,44 +839,22 @@ export default function App() {
     setIsLooping((prev) => !prev);
   }, []);
 
-  const handleJumpToGenerator = useCallback(() => {
-    document
-      .getElementById("gerador-tema")
-      ?.scrollIntoView({ behavior: "smooth" });
-  }, []);
-
   const handleJumpToSynth = useCallback(() => {
     document
       .getElementById("sintetizador")
       ?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
-  const handleLaunchFromHeader = () => {
-    solarisSynth.playUiChime("launch");
-    setMenuState("PLAYING");
-    if (!isThemePlaying) {
-      if (activeSource.kind === "track") {
-        void playGeneratedTrack(activeSource.trackId);
-      } else {
-        playSynthTheme();
-      }
-    }
-    document
-      .getElementById("tela-inicial")
-      ?.scrollIntoView({ behavior: "smooth" });
-  };
-
   return (
     <div className="min-h-screen bg-[#07090E] text-slate-100 flex flex-col">
-
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#07090E]/95">
-        <div className="max-w-[1280px] mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#07090E]/95 backdrop-blur-md">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-8">
           <a
-            href="#tela-inicial"
-            className="font-display text-lg font-bold tracking-[0.18em] text-slate-50 whitespace-nowrap shrink-0"
+            href="#gerador-tema"
+            className="font-display text-base sm:text-lg font-bold tracking-[0.14em] text-slate-50 whitespace-nowrap shrink-0"
           >
-            SOLARIS
+            ESTÚDIO MUSICAL
           </a>
 
           <nav
@@ -689,62 +862,36 @@ export default function App() {
             className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-300"
           >
             <a
-              href="#tela-inicial"
-              className="hover:text-amber-400 transition-colors whitespace-nowrap shrink-0"
-            >
-              Tela Inicial
-            </a>
-            <a
               href="#gerador-tema"
               className="hover:text-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
-              Gerador de Tema
+              Criar Música
             </a>
             <a
               href="#sintetizador"
               className="hover:text-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
-              Sintetizador
+              Instrumentos e Escalas
             </a>
             <a
               href="#galeria-sonora"
               className="hover:text-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
-              Galeria Sonora
+              Galeria
             </a>
           </nav>
 
           <button
             type="button"
-            onClick={handleLaunchFromHeader}
+            onClick={handleToggleThemePlay}
             className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
           >
-            Iniciar Jornada
+            {isThemePlaying ? "Pausar Som" : "Ouvir Estúdio"}
           </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-6 py-8 sm:py-10 space-y-10">
-        <SolarisTitleScreen
-          menuState={menuState}
-          onChangeMenuState={setMenuState}
-          isThemePlaying={isThemePlaying}
-          onToggleThemePlay={handleToggleThemePlay}
-          activeSource={activeSource}
-          activeGeneratedTrack={activeGeneratedTrack}
-          onSelectSource={handleSelectSource}
-          analyser={activeAnalyser}
-          volume={volume}
-          onChangeVolume={handleChangeVolume}
-          isLooping={isLooping}
-          onToggleLoop={handleToggleLoop}
-          trackCurrentTime={trackCurrentTime}
-          trackDuration={trackDuration}
-          onSeekTrack={handleSeekTrack}
-          onJumpToGenerator={handleJumpToGenerator}
-          onJumpToSynth={handleJumpToSynth}
-        />
-
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
         <FreeThemeGenerator
           synthParams={synthParams}
           isSynthActiveAndPlaying={
@@ -778,20 +925,40 @@ export default function App() {
           activeSource={activeSource}
           isThemePlaying={isThemePlaying}
           loadingTrackId={loadingTrackId}
+          downloadingStemsId={downloadingStemsId}
+          stemsProgressText={stemsProgressText}
+          playbackError={playbackError}
+          onDismissError={() => setPlaybackError(null)}
           onPlayTrack={handleGalleryPlay}
-          onSetAsMainTheme={handleSetAsMainTheme}
           onEditInSynth={handleEditTrackInSynth}
           onDownloadTrack={handleDownloadTrack}
+          onDownloadStems={handleDownloadStems}
           onDeleteTrack={handleDeleteTrack}
         />
       </main>
 
-      <footer className="border-t border-white/10 py-6 px-6">
+      <footer className="border-t border-white/10 py-5 px-6">
         <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <span>Solaris · Trilha Sonora & Sintetizador Espacial</span>
-          <span>Síntese Web Audio API gratuita no navegador</span>
+          <span>Estúdio Musical · Síntese e Exportação no Navegador</span>
+          <span>MP3 · FLAC · Opus · WAV · Stems (.zip)</span>
         </div>
       </footer>
+
+      <PlayerBar
+        isPlaying={isThemePlaying}
+        onTogglePlay={handleToggleThemePlay}
+        activeSource={activeSource}
+        activeTrack={activeGeneratedTrack}
+        tempoBpm={synthParams.tempoBpm}
+        analyser={activeAnalyser}
+        volume={volume}
+        onChangeVolume={handleChangeVolume}
+        isLooping={isLooping}
+        onToggleLoop={handleToggleLoop}
+        trackCurrentTime={trackCurrentTime}
+        trackDuration={trackDuration}
+        onSeekTrack={handleSeekTrack}
+      />
     </div>
   );
 }
